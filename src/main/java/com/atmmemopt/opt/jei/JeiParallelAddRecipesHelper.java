@@ -6,10 +6,11 @@ import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.category.IRecipeCategory;
-import mezz.jei.api.runtime.IIngredientManager;
+import mezz.jei.library.ingredients.IIngredientManagerInternal;
 import mezz.jei.library.ingredients.RecipeIngredientSupplier;
 import mezz.jei.library.util.IngredientSupplierHelper;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.context.ContextMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -186,7 +187,7 @@ public final class JeiParallelAddRecipesHelper {
     }
 
     /** Only allowlisted, not-yet-blocked namespaces take the parallel path. */
-    public static boolean shouldParallelize(ResourceLocation typeUid) {
+    public static boolean shouldParallelize(Identifier typeUid) {
         if (typeUid == null) {
             return false;
         }
@@ -200,13 +201,13 @@ public final class JeiParallelAddRecipesHelper {
      * (1 chunk = 1 task) and flattens results back in exact original recipe order before
      * the caller starts the sequential merge.
      */
-    public static Batch precompute(ResourceLocation typeUid, IRecipeCategory category, Set hiddenRecipes,
-                                   IIngredientManager ingredientManager, Set<RecipeIngredientRole> roles,
-                                   List recipes) {
+    public static Batch precompute(Identifier typeUid, IRecipeCategory category, Set hiddenRecipes,
+                                   IIngredientManagerInternal ingredientManager, ContextMap contextMap,
+                                   Set<RecipeIngredientRole> roles, List recipes) {
         return precomputeChunks(
                 recipes,
                 CHUNK_SIZE,
-                recipe -> computeOne(recipe, category, hiddenRecipes, ingredientManager, roles),
+                recipe -> computeOne(recipe, category, hiddenRecipes, ingredientManager, contextMap, roles),
                 recipes.isEmpty() ? null : pool()
         );
     }
@@ -280,13 +281,14 @@ public final class JeiParallelAddRecipesHelper {
     }
 
     private static Precomputed computeOne(Object recipe, IRecipeCategory category, Set hiddenRecipes,
-                                          IIngredientManager ingredientManager, Set<RecipeIngredientRole> roles) {
+                                          IIngredientManagerInternal ingredientManager, ContextMap contextMap,
+                                          Set<RecipeIngredientRole> roles) {
         try {
             if (hiddenRecipes.contains(recipe) || !category.isHandled(recipe)) {
                 return Precomputed.skipped();
             }
-            RecipeIngredientSupplier supplier =
-                    IngredientSupplierHelper.getIngredientSupplier(recipe, category, ingredientManager, roles);
+            RecipeIngredientSupplier supplier = IngredientSupplierHelper.getIngredientSupplier(
+                    recipe, category, ingredientManager, contextMap, roles);
             IdentityHashMap<Object, Object> uids = new IdentityHashMap<>();
             for (RecipeIngredientRole role : roles) {
                 for (ITypedIngredient<?> typed : supplier.getIngredients(role)) {
@@ -310,12 +312,15 @@ public final class JeiParallelAddRecipesHelper {
      * Returns null for hidden/unhandled recipes.
      */
     public static RecipeIngredientSupplier sequentialSupplier(Object recipe, IRecipeCategory category,
-                                                              Set hiddenRecipes, IIngredientManager ingredientManager,
+                                                              Set hiddenRecipes,
+                                                              IIngredientManagerInternal ingredientManager,
+                                                              ContextMap contextMap,
                                                               Set<RecipeIngredientRole> roles) {
         if (hiddenRecipes.contains(recipe) || !category.isHandled(recipe)) {
             return null;
         }
-        return IngredientSupplierHelper.getIngredientSupplier(recipe, category, ingredientManager, roles);
+        return IngredientSupplierHelper.getIngredientSupplier(
+                recipe, category, ingredientManager, contextMap, roles);
     }
 
     /** Installs one recipe's precomputed UIDs for the sequential merge of that recipe. */
