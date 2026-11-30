@@ -1,706 +1,750 @@
-diff --git a/README.md b/README.md
-index 4e07be2..b1d1aab 100644
---- a/README.md
-+++ b/README.md
-@@ -2,7 +2,7 @@
+diff --git a/.gitignore b/.gitignore
+index c7e4081..2fe74b9 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,5 +1,6 @@
+ # Gradle
+ .gradle/
++.gradle-home/
+ build/
  
- Personal memory & performance optimization mod for **All the Mods 10 (ATM10)**.
+ # NeoForge moddev run directories and logs
+diff --git a/PROGRESS.md b/PROGRESS.md
+index 392ff17..7484ef4 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -93,3 +93,48 @@ Branch `port/26.1.2`; base `d828439`. Work resumed after a session flush that ha
+ - Clean-stop re-run (`runserver-smoke2.log`): **Loaded 1515 recipes**; **Done (1.596s)** (existing world); again **0 mixin-apply failures**. Issued `stop` on the server console; log shows `Stopping server`, `All chunks are saved`, then `BUILD SUCCESSFUL in 59s`. This is the recorded clean shutdown.
+ - Note: the first run's stdin was not forwarded through Gradle's single-use daemon, so the console `stop` did not reach it; it was ended by cancelling the Gradle job. For the clean-stop run a local-only Gradle init script (`.gradle-home/init-stdin.gradle`, outside the deliverable patch) wired `JavaExec.standardInput` to a FIFO so `stop` reached the server. No build/source file depends on that helper.
+ - Files changed in this step: none (smoke test only).
++
++---
++
++# PORT-START STEP 1 (new phase — pure helpers + Wave 10 property tests)
++
++Fresh start after a session flush during initial reading; no source changes had been made by the aborted run. Source of truth: `PORT_INVENTORY.md` ("Port order" item 1) and `SUMMARY.md` "Scaffold phase". No commit / push / PR; no FIX-module porting; no open human decision taken.
++
++## Step 1a — Reading and gate audit — COMPLETE
++- Read `PROGRESS.md`, `PORT_INVENTORY.md`, `SUMMARY.md` (Scaffold phase), the brief, `build.gradle` exclusions, and all 6 Wave 10 property tests.
++- Plan: (a) un-exclude and compile-verify the pure helpers of KEEP modules plus the 3 nominal pure-Java property tests; (b) mechanically port the 3 MC/3P-importing property tests (`Identifier`, `FontDescription`, drop BLOCKED 3P imports); (c) keep any helper/test tied to a BLOCKED (M1/M3/M43) or DROP (M9b/M15/M32/M35) module out of the build and record the reason here; (d) leave genuinely non-version-agnostic helpers gated.
++- Assumption recorded: "all 6 Wave 10 property tests" is constrained by the explicit rule that a test whose only/relevant helper belongs to a BLOCKED or DROP module stays gated; the test count will be recorded exactly rather than forced to 43+6.
++- **Environment (Step 1a):** `GRADLE_USER_HOME=/home/hatch/.gradle` is read-only in this sandbox (`gradle-9.2.1-bin.zip.lck` → `Read-only file system`). Used a workspace-local COW copy at `.gradle-home/` (`cp -a --reflink=auto --no-preserve=ownership`), added `.gradle-home/` to `.gitignore`; all Gradle commands use `JAVA_HOME=/home/hatch/tools/jdk25`, `JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true`, `GRADLE_USER_HOME=/home/hatch/workspace/atmmemopt26/.gradle-home`. The copy is a local build artifact, outside `implementation.patch`.
++- **Baseline re-verified:** `./gradlew --no-daemon cleanTest test` → BUILD SUCCESSFUL, **11 suites / 43 tests / 0 failures / 0 errors / 0 skipped** (same as scaffold). First run needed a 5-minute NeoForm recompile in the fresh cache.
++
++## Step 1b — Compile-check KEEP helpers and pure-Java property tests — IN PROGRESS
++- Un-excluding for a compile trial: `JeiParallelAddRecipesHelper` (M34 KEEP; mechanical `ResourceLocation`→`Identifier` rename), `ParallelJsonReloadHelper` (M37 helper — checking whether it really is version-specific), `DataComponentPatchOptHelper` (M10 KEEP), `NbtInternOptHelper` (M40 KEEP), and the pure-Java tests `PropertyJeiPrecomputeEquivalenceTest` / `PropertyJsonReloadEquivalenceTest`. Nothing from the FIX module set will be rewritten.
++
++### Compile-trial results (verified, not assumed)
++- `PropertyJeiPrecomputeEquivalenceTest`: its helper `JeiParallelAddRecipesHelper` (M34, KEEP) did **not** compile unchanged. Required (a) `ResourceLocation`→`Identifier` and (b) JEI 26.1.2 beta signature change `IngredientSupplierHelper.getIngredientSupplier(T, IRecipeCategory<T>, IIngredientManagerInternal, ContextMap, Set<RecipeIngredientRole>)` — the 1.21.1 `(…, IIngredientManager, Set)` overload no longer exists (`javap` on `jei-dptdI3yM.jar`). Changed `precompute`/`computeOne`/`sequentialSupplier` to take `IIngredientManagerInternal` + `ContextMap`; the pure `precomputeChunks` path used by the test is untouched. Its JEI mixins stay gated (JEI `RecipeMap` target changes belong to a later step).
++- `PropertyJsonReloadEquivalenceTest`: helper `ParallelJsonReloadHelper` (M37, FIX) does **not** compile on 26.1.2: `net.minecraft.resources.ResourceLocation` is gone (22 javac errors). It is not version-agnostic; helper and test stay gated. The inventory claim that this test "compiles unchanged" is therefore **false on the 26.1.2 build** — recorded, not assumed.
++- `PropertyRecipeParallelEquivalenceTest`: helper `RecipeParallelDecodeHelper` belongs to M32 (DROP). Even though the helper itself is pure Java, the brief explicitly keeps DROP helpers + their tests OUT, so both stay gated.
++- `DataComponentPatchOptHelper` (M10, nominal KEEP): does not compile — `ResourceLocation`, `Unbreakable`, `CompoundTag.getAllKeys()` removed and its accessor mixin is gated. Not version-agnostic → stays gated; no FIX attempted.
++- `NbtInternOptHelper` (M40, nominal KEEP): `StringTag.getAsString()` removed → stays gated; no FIX attempted.
++- Other nominal-KEEP helpers already compiled in the scaffold and left as-is: `EarlyConfigValueHelper`, `StartupSampleAggregator`, `StartupLogSpamFilter`, `RecipeParallelDecodePolicy`, `RecipeMemoizationPolicy`, `JeiParallelCategoryPolicy`, `JeiFuelRecipeCacheHelper`, `JeiUidMemoizationHelper`, `JeiTypedItemStackOptHelper`, `ClimateParameterOptHelper`, `ModelVertexOptHelper`, `LiteralContentsOptHelper`. `StartupSampler`/`SpriteMemoryDiagnostics`/`JeiFilterOptHelper`/`ReloadProfiler`/`MobAiThrottleHelper`/`EntityPushThrottleHelper` remain gated: removed `FMLEnvironment.dist` / `ResourceLocation` / missing JEI sorting API / reload-signature change / moved entity packages — none is version-agnostic as-is.
++
++## Step 1c — Port the 3 MC/3P-importing property tests — COMPLETE
++- Assumption (ambiguity resolved conservatively): "keep that helper + its test OUT" is applied per *test case*. A case whose helper is BLOCKED (M3/M1/M43), DROP (M9b/M15/M32/M35), or a still-gated FIX module (M7/M12/M22/M37/M8a/M8c/M10/M40) is removed from the test source; the remaining cases use only compiled KEEP helpers. No gated helper was forced into the build, and no FIX module was ported. A class whose every case is gated stays wholly excluded.
++- `PropertyInputImmutabilityTest` (un-excluded): removed the Iron's Spellbooks import `io.redspace.ironsspellbooks.api.spells.SpellSlot` (M3 BLOCKED) and the `SpellSlot`/`PreparableReloadListener` case; also removed cases for `BakedQuadOptHelper` (M15 DROP), `VoxelShapeOptHelper` (M7 FIX), `JeiFilterOptHelper` (M8a), `RecipeParallelDecodeHelper` (M32 DROP), `ParallelJsonReloadHelper` (M37), `ReloadProfiler` (M8c). The string-sequence case now calls only the compiled policies (`RecipeParallelDecodePolicy`, `RecipeMemoizationPolicy`). 4 cases retained.
++- `PropertyInterningTransparencyTest` (un-excluded): removed the `net.minecraft.resources.ResourceLocation` case with its import (the inventory's `ResourceLocation`→`Identifier` rename belongs to M12, which stays gated), plus cases for M40/M10/M7/M22 helpers. The small-value case keeps its `Vector3f`/`LiteralContents` checks and drops the `VoxelShapeOptHelper` part. 3 cases retained.
++- `PropertyMemoizationTransparencyTest` (un-excluded): removed both `RecipeMemoizationHelper` (M35 DROP) cases and the NeoForge `WithConditions` carrier; retained the JEI UID bypass case using available `UidContext`. 1 case retained. No owo-lib/Iron's/Aether import remains in any compiled test.
++- `build.gradle`: dropped the test exclusions for the 3 ported MC/3P tests and for `PropertyJeiPrecomputeEquivalenceTest`; retained the exclusions for `PropertyJsonReloadEquivalenceTest` (M37) and `PropertyRecipeParallelEquivalenceTest` (M32), with reasons in comments.
++
++## Step 1d — Test verification — COMPLETE
++- `./gradlew --no-daemon cleanTest test` with JDK 25 / local Gradle home: **BUILD SUCCESSFUL**; **15 suites / 54 tests / 0 failures / 0 errors / 0 skipped** (scaffold baseline 43/0; +11 retained property cases). New suites: `PropertyInputImmutabilityTest` 4, `PropertyInterningTransparencyTest` 3, `PropertyMemoizationTransparencyTest` 1, `PropertyJeiPrecomputeEquivalenceTest` 3.
++- This is **4 of the 6 Wave 10 classes** in the build; the other 2 stay gated with their M37/M32 helpers as required by steps 3–4 of the brief. 15 of the original 26 property cases were removed with their gated helpers (recorded above), 11 retained.
++
++- No `FontDescription` rename was needed in compiled sources: the only `Style.font` case was removed with `StyleOptHelper` (M22 FIX). No owo-lib or Aether imports existed in the Wave 10 tests; the sole BLOCKED 3P import (Iron's `SpellSlot`) was removed with its case.
++
++## Step 1e — Full build and runServer smoke — COMPLETE
++- `./gradlew --no-daemon build` → **BUILD SUCCESSFUL in 17s** (test task up-to-date from the 54-test run above).
++- `./gradlew --no-daemon -I .gradle-home/init-stdin.gradle runServer` → **BUILD SUCCESSFUL in 1m46s**. Log (`runserver-smoke3.log`, local evidence, git-ignored): mod list includes `AtmMemOpt 0.1.0 (atmmemopt)`; `AtmMemOptMixinPlugin loaded for package com.atmmemopt.mixin`; **Loaded 1515 recipes**, 1617 advancements; cold boot **Done (16.245s)**; **0** `mixin apply … failed` / injection-failure lines. The console `stop` was delivered through a local FIFO (`ATM_MEMOPT_STDIN_FIFO` + `.gradle-home/init-stdin.gradle`, outside the patch); log ends with `Stopping server`, all dimensions' chunks saved, `Closing FML Loader`, then Gradle `BUILD SUCCESSFUL`.
++- Files changed in this phase: `.gitignore`, `build.gradle`, `src/main/java/com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java`, the 3 MC/3P-importing Wave 10 test sources, `PROGRESS.md`, `SUMMARY.md`, `implementation.patch`. No mixin source, config entry, or open human decision was changed; no commit / push / PR.
++
++## Step 1f — Deliverables — COMPLETE
++- `implementation.patch` = `git diff` of tracked changes (excluding the patch file itself). `SUMMARY.md` has an appended "Port-start step 1" section. Final chat message ends with `TASK_DONE`.
+diff --git a/SUMMARY.md b/SUMMARY.md
+index 140b206..912c492 100644
+--- a/SUMMARY.md
++++ b/SUMMARY.md
+@@ -71,3 +71,24 @@ The inventory above was the source of truth; this section records the scaffold i
+ - M1/M3/M43: keep dormant config/gates until upstream ships 26.1.2 builds, or remove the config entries now.
  
--- **Minecraft:** 1.21.1 / **NeoForge:** 21.1.266 / **Java:** 21
-+- **Minecraft:** 26.1.2 / **NeoForge:** 26.1.2.130 / **Java:** 25
- - **Status:** Phase 8/9 + Stage 3 — M22 interning, M24/M25/M26 diagnostics, and JUnit 5 unit tests implemented; code edited only (Stage 3 compilation not yet verified), ready for build & in-game verification. See `stage3-report.md`. M23 (`TagKey`/`ResourceKey` interning) was removed in 7e6db76 because it could share holders across incompatible registry sets.
- - **License:** MIT
- 
-@@ -70,7 +70,7 @@ Server / OP commands (permission level 2):
- 
- ## Building
- 
--Requires JDK 21. Target mod `compileOnly` dependencies are resolved automatically from Modrinth Maven and CurseMaven (you can optionally pass `-Patm10_mods_dir=<path>` to compile against local ATM10 mod JARs instead).
-+Requires JDK 25. Target mod `compileOnly` dependencies are resolved automatically from Modrinth Maven and CurseMaven (you can optionally pass `-Patm10_mods_dir=<path>` to compile against local ATM10 mod JARs instead).
- 
- ```bash
- ./gradlew --no-daemon build
+ Final chat message ends with `TASK_DONE`.
++
++---
++
++# Port-start step 1 — pure helpers + Wave 10 property tests
++
++Implemented on the scaffold seed (`b4bfce0`); no commit / push / PR, no FIX modules ported, no open human decision taken. Full rationale and per-helper compile evidence are in `PROGRESS.md`.
++
++## What changed
++- `build.gradle`: un-excluded `JeiParallelAddRecipesHelper` (M34, KEEP) and four Wave 10 property test classes; kept M32/M37 helpers and their two test classes gated, with reasons in comments. `.gitignore` ignores the local `.gradle-home/` cache copy.
++- `JeiParallelAddRecipesHelper` (KEEP): mechanical `ResourceLocation`→`Identifier`; JEI 26.1.2 beta's `IngredientSupplierHelper` now takes `IIngredientManagerInternal` + `ContextMap`, so the helper's JEI-facing methods were signature-updated. Its mixins remain gated for the later JEI integration step. `precomputeChunks`/`Precomputed`/`Batch` (the property-tested path) are unchanged.
++- The 3 MC/3P-importing property tests were ported conservatively: Iron's `SpellSlot` import and `ResourceLocation` case removed, and every case backed by a BLOCKED/DROP/FIX-gated helper dropped (documented per method in `PROGRESS.md`). 11 cases remain across those classes plus `PropertyJeiPrecomputeEquivalenceTest` (3).
++- Helpers that proved **not** version-agnostic were left gated and recorded: `ParallelJsonReloadHelper` (M37, old `ResourceLocation` reload pipeline), `RecipeParallelDecodeHelper`/`RecipeMemoizationHelper` (M32/M35 DROP), `DataComponentPatchOptHelper` (M10, removed MC APIs), `NbtInternOptHelper` (M40, `StringTag.getAsString()` gone), and the previously gated KEEP-nominal helpers with removed APIs.
++- Scaffold baseline of 43 tests was re-verified before edits.
++
++## Verification
++- `./gradlew --no-daemon cleanTest test` (JDK 25): **BUILD SUCCESSFUL**, **15 suites / 54 tests / 0 failures / 0 errors / 0 skipped** — 43 baseline + 11 property cases. Four of the six Wave 10 classes are in the build; `PropertyJsonReloadEquivalenceTest` (M37) and `PropertyRecipeParallelEquivalenceTest` (M32) stay out with their helpers.
++- `./gradlew --no-daemon build`: **BUILD SUCCESSFUL**.
++- `runServer` smoke: **PASSED** — AtmMemOpt 0.1.0 loaded, 1515 recipes, `Done (16.245s)`, 0 mixin-apply failures, clean console `stop` and normal shutdown (`BUILD SUCCESSFUL`).
++- Environment: `/home/hatch/.gradle` is read-only in this sandbox; a git-ignored workspace-local COW copy `.gradle-home/` was used as `GRADLE_USER_HOME`, with `JAVA_HOME=/home/hatch/tools/jdk25` and `JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true`.
++
++Final chat message ends with `TASK_DONE`.
 diff --git a/build.gradle b/build.gradle
-index ae27b04..3a21083 100644
+index 3a21083..7cd98fc 100644
 --- a/build.gradle
 +++ b/build.gradle
-@@ -1,6 +1,6 @@
- plugins {
-     id 'java-library'
--    id 'net.neoforged.moddev' version '2.0.107'
-+    id 'net.neoforged.moddev' version '2.0.148'
- }
- 
- version = mod_version
-@@ -12,7 +12,7 @@ base {
- 
- java {
-     toolchain {
--        languageVersion = JavaLanguageVersion.of(21)
-+        languageVersion = JavaLanguageVersion.of(25)
-     }
- }
- 
-@@ -63,35 +63,146 @@ repositories {
- }
- 
- dependencies {
--    // Compile-only references against target mods:
--    // Use local ATM10 mods directory if -Patm10_mods_dir is supplied and exists;
--    // otherwise resolve the pinned 1.21.1 NeoForge versions from Modrinth/CurseMaven.
-+    // Compile-only references against target mods (26.1.2 pins from PORT_INVENTORY.md):
-+    // Use a local mods directory if -Patm10_mods_dir is supplied and exists;
-+    // otherwise resolve the pinned 26.1.2 NeoForge versions from Modrinth/CurseMaven.
-+    // owo-lib and Iron's Spellbooks are deliberately absent: no NeoForge 26.1.2 builds
-+    // exist (M1/M3 are gated off in this scaffold step).
-     def modsDirProp = project.findProperty('atm10_mods_dir')
-     def modsDir = (modsDirProp && !modsDirProp.toString().isBlank()) ? new File(modsDirProp.toString()) : null
-     if (modsDir != null && modsDir.exists()) {
-         compileOnly fileTree(dir: modsDir, includes: [
--            'owo-lib-neoforge-*.jar',
--            'irons_spellbooks-*.jar',
-             'iris-neoforge-*.jar',
--            'jei-1.21.1-neoforge-*.jar',
-+            'jei-26.1.2-neoforge-*.jar',
-             'jeistuff-*.jar'
-         ])
-     } else {
--        compileOnly('maven.modrinth:owo-lib:wbdHEItB') { transitive = false }
--        compileOnly('maven.modrinth:irons-spells-n-spellbooks:Gzh2DpBL') { transitive = false }
--        compileOnly('maven.modrinth:iris:KduFYu4t') { transitive = false }
--        compileOnly('maven.modrinth:jei:vlNHlgS9') { transitive = false }
--        compileOnly('curse.maven:jei-stuff-978621:9260762') { transitive = false }
-+        compileOnly('maven.modrinth:iris:qE5Y7GrZ') { transitive = false }
-+        compileOnly('maven.modrinth:jei:dptdI3yM') { transitive = false }
-+        compileOnly('curse.maven:jei-stuff-978621:9131615') { transitive = false }
-     }
- 
-     testImplementation 'org.junit.jupiter:junit-jupiter:5.11.3'
-     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
- }
- 
-+// 26.1.2 scaffold gate: sources of modules that cannot compile against the 26.1.2
-+// pins are excluded from compilation but kept on disk (no code is deleted). The
-+// per-module rationale is recorded in PROGRESS.md ("Scaffold Step 2"). The original
-+// full AtmMemOpt entry point is reduced to a minimal scaffold in place.
- sourceSets {
-+    main {
-+        java {
-+            // Commands reference many gated modules; entry point is a minimal scaffold
-+            exclude 'com/atmmemopt/command/**'
-+            // BLOCKED: M1 owo-lib / M3 Iron's Spellbooks / M43 Aether
-+            exclude 'com/atmmemopt/mixin/owo/**'
-+            exclude 'com/atmmemopt/opt/owo/**'
-+            exclude 'com/atmmemopt/mixin/irons/**'
-+            exclude 'com/atmmemopt/opt/irons/**'
-+            exclude 'com/atmmemopt/opt/startup/AetherOptHelper.java'
-+            // FIX: M6 enchant, M7 shapes, M12 ResourceLocation->Identifier,
-+            // M14 sprite mipmaps, M16 TagEntry, M22 Style, M26 ModelBakery,
-+            // M37 JSON reload, M39a/b/c render, M42 sky/fog, M9a/c/d render
-+            exclude 'com/atmmemopt/mixin/enchant/**'
-+            exclude 'com/atmmemopt/opt/enchant/**'
-+            exclude 'com/atmmemopt/mixin/shapes/**'
-+            exclude 'com/atmmemopt/opt/shapes/VoxelShapeOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/resloc/**'
-+            exclude 'com/atmmemopt/opt/resloc/**'
-+            exclude 'com/atmmemopt/mixin/texture/**'
-+            exclude 'com/atmmemopt/opt/texture/**'
-+            exclude 'com/atmmemopt/mixin/tags/**'
-+            exclude 'com/atmmemopt/opt/tags/TagEntryOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/text/StyleAccessor.java'
-+            exclude 'com/atmmemopt/mixin/text/StyleMixin.java'
-+            exclude 'com/atmmemopt/opt/text/StyleOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/bakery/**'
-+            exclude 'com/atmmemopt/opt/model/ModelBakeryAuditHelper.java'
-+            exclude 'com/atmmemopt/mixin/startup/SimpleJsonReloadMixin.java'
-+            exclude 'com/atmmemopt/opt/startup/ParallelJsonReloadHelper.java'
-+            exclude 'com/atmmemopt/mixin/render/**'
-+            exclude 'com/atmmemopt/diag/SpriteMemoryDiagnostics.java'
-+            // DROP: M9b FPS, M15/M17 BakedQuad, M32/M35 recipe decode/memoization
-+            exclude 'com/atmmemopt/opt/render/UnfocusedFpsLimitHelper.java'
-+            exclude 'com/atmmemopt/mixin/model/BakedQuadAccessor.java'
-+            exclude 'com/atmmemopt/mixin/model/FaceBakeryMixin.java'
-+            exclude 'com/atmmemopt/mixin/model/SimpleBakedModelMixin.java'
-+            exclude 'com/atmmemopt/opt/model/BakedQuadOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/recipe/**'
-+            exclude 'com/atmmemopt/opt/startup/RecipeParallelDecodeHelper.java'
-+            exclude 'com/atmmemopt/opt/startup/RecipeMemoizationHelper.java'
-+            exclude 'com/atmmemopt/mixin/tick/ItemEntityMergeMixin.java'
-+            exclude 'com/atmmemopt/mixin/tick/ExperienceOrbMergeMixin.java'
-+            exclude 'com/atmmemopt/opt/tick/EntityMergeOptHelper.java'
-+            // KEEP-nominal but does not compile as-is: M10 helper (ResourceLocation
-+            // import) and its mixins, M33/M34 JEI (JEI RecipeMap + ResourceLocation)
-+            exclude 'com/atmmemopt/opt/patch/DataComponentPatchOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/patch/**'
-+            exclude 'com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java'
-+            exclude 'com/atmmemopt/mixin/jei/JeiAddRecipesParallelMixin.java'
-+            exclude 'com/atmmemopt/mixin/jei/JeiRecipeMapUidOverrideMixin.java'
-+            exclude 'com/atmmemopt/mixin/jei/JeiRegistrationWindowMixin.java'
-+            exclude 'com/atmmemopt/mixin/jei/JeiStartObserverWindowMixin.java'
-+            // Remaining render helpers with removed target APIs
-+            exclude 'com/atmmemopt/opt/render/BerCullingHelper.java'
-+            exclude 'com/atmmemopt/opt/render/EntityCullingHelper.java'
-+            exclude 'com/atmmemopt/opt/render/LightTextureOptHelper.java'
-+            exclude 'com/atmmemopt/opt/render/ParticleCullingHelper.java'
-+            exclude 'com/atmmemopt/opt/render/SkyFogSamplerOptHelper.java'
-+            // Further nominal KEEP modules that fail to compile as-is on 26.1.2:
-+            // M8a (JEI beta's IngredientFilter references a missing sorting API),
-+            // M8c (PreparableReloadListener.reload signature change),
-+            // M31 (FMLEnvironment.dist removed), M40 (StringTag.getAsString removed),
-+            // M20/M41 (AbstractVillager package moved)
-+            exclude 'com/atmmemopt/mixin/startup/JeiElementPrefixParserInvoker.java'
-+            exclude 'com/atmmemopt/mixin/startup/JeiElementSearchMixin.java'
-+            exclude 'com/atmmemopt/mixin/startup/JeiIngredientFilterInvoker.java'
-+            exclude 'com/atmmemopt/mixin/startup/JeiIngredientFilterRegistrationMixin.java'
-+            exclude 'com/atmmemopt/opt/startup/JeiFilterOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/startup/SimpleReloadInstanceMixin.java'
-+            exclude 'com/atmmemopt/opt/startup/ReloadProfiler.java'
-+            exclude 'com/atmmemopt/mixin/startup/JeiStuffLootRecipesMixin.java'
-+            exclude 'com/atmmemopt/opt/startup/StartupSampler.java'
-+            exclude 'com/atmmemopt/mixin/nbt/**'
-+            exclude 'com/atmmemopt/opt/nbt/NbtInternOptHelper.java'
-+            exclude 'com/atmmemopt/mixin/tick/MobAiThrottleMixin.java'
-+            exclude 'com/atmmemopt/opt/tick/MobAiThrottleHelper.java'
-+            exclude 'com/atmmemopt/mixin/tick/EntityPushThrottleMixin.java'
-+            exclude 'com/atmmemopt/opt/tick/EntityPushThrottleHelper.java'
-+        }
-+    }
-     test {
-         compileClasspath += sourceSets.main.compileClasspath
+@@ -119,6 +119,8 @@ sourceSets {
+             exclude 'com/atmmemopt/opt/text/StyleOptHelper.java'
+             exclude 'com/atmmemopt/mixin/bakery/**'
+             exclude 'com/atmmemopt/opt/model/ModelBakeryAuditHelper.java'
++            // M37 (FIX): helper still uses ResourceLocation + the old reload pipeline;
++            // not version-agnostic, so it and its property test stay gated in step 1.
+             exclude 'com/atmmemopt/mixin/startup/SimpleJsonReloadMixin.java'
+             exclude 'com/atmmemopt/opt/startup/ParallelJsonReloadHelper.java'
+             exclude 'com/atmmemopt/mixin/render/**'
+@@ -135,11 +137,11 @@ sourceSets {
+             exclude 'com/atmmemopt/mixin/tick/ItemEntityMergeMixin.java'
+             exclude 'com/atmmemopt/mixin/tick/ExperienceOrbMergeMixin.java'
+             exclude 'com/atmmemopt/opt/tick/EntityMergeOptHelper.java'
+-            // KEEP-nominal but does not compile as-is: M10 helper (ResourceLocation
+-            // import) and its mixins, M33/M34 JEI (JEI RecipeMap + ResourceLocation)
++            // M10 helper is nominally KEEP, but on 26.1.2 it imports removed types
++            // (ResourceLocation, Unbreakable) and removed CompoundTag.getAllKeys(),
++            // and depends on a gated accessor mixin. Left gated off in step 1.
+             exclude 'com/atmmemopt/opt/patch/DataComponentPatchOptHelper.java'
+             exclude 'com/atmmemopt/mixin/patch/**'
+-            exclude 'com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java'
+             exclude 'com/atmmemopt/mixin/jei/JeiAddRecipesParallelMixin.java'
+             exclude 'com/atmmemopt/mixin/jei/JeiRecipeMapUidOverrideMixin.java'
+             exclude 'com/atmmemopt/mixin/jei/JeiRegistrationWindowMixin.java'
+@@ -164,6 +166,8 @@ sourceSets {
+             exclude 'com/atmmemopt/opt/startup/ReloadProfiler.java'
+             exclude 'com/atmmemopt/mixin/startup/JeiStuffLootRecipesMixin.java'
+             exclude 'com/atmmemopt/opt/startup/StartupSampler.java'
++            // M40 (KEEP): StringTag.getAsString() was removed in 26.1.2; helper is
++            // not version-agnostic and stays gated until its FIX step.
+             exclude 'com/atmmemopt/mixin/nbt/**'
+             exclude 'com/atmmemopt/opt/nbt/NbtInternOptHelper.java'
+             exclude 'com/atmmemopt/mixin/tick/MobAiThrottleMixin.java'
+@@ -177,9 +181,8 @@ sourceSets {
          runtimeClasspath += sourceSets.main.compileClasspath
-+        java {
-+            // Tests whose helpers/3P types are gated off (see PROGRESS.md)
-+            exclude 'com/atmmemopt/opt/PropertyInputImmutabilityTest.java'
-+            exclude 'com/atmmemopt/opt/PropertyInterningTransparencyTest.java'
-+            exclude 'com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java'
-+            exclude 'com/atmmemopt/opt/enchant/ItemEnchantmentsWeakKeyTest.java'
-+            exclude 'com/atmmemopt/opt/irons/SpellContainerOptHelperTest.java'
-+            exclude 'com/atmmemopt/opt/jei/JeiM33M34RegressionFixTest.java'
-+            exclude 'com/atmmemopt/opt/jei/JeiParallelAddRecipesPoolTest.java'
-+            exclude 'com/atmmemopt/opt/patch/DataComponentPatchOptHelperTest.java'
-+            exclude 'com/atmmemopt/opt/startup/ParallelJsonReloadChunkTest.java'
-+            exclude 'com/atmmemopt/opt/startup/RecipeParallelDecodeHelperTest.java'
-+            exclude 'com/atmmemopt/opt/tick/EntityMergeOptHelperTest.java'
-+            // Additional tests referencing helpers gated off above
-+            exclude 'com/atmmemopt/opt/AtmMemOptHelpersTest.java'
-+            exclude 'com/atmmemopt/opt/Wave5OptimizationsTest.java'
-+            exclude 'com/atmmemopt/opt/WeakCacheReferencesTest.java'
-+            // The 3 "pure-Java" Wave 10 property tests import helpers that are
-+            // gated off above; they are excluded until those helpers are ported.
-+            exclude 'com/atmmemopt/opt/jei/PropertyJeiPrecomputeEquivalenceTest.java'
+         java {
+             // Tests whose helpers/3P types are gated off (see PROGRESS.md)
+-            exclude 'com/atmmemopt/opt/PropertyInputImmutabilityTest.java'
+-            exclude 'com/atmmemopt/opt/PropertyInterningTransparencyTest.java'
+-            exclude 'com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java'
++            // The 3 MC/3P-importing Wave 10 property tests are compiled with their
++            // gated-helper cases removed (see PROGRESS.md, "Port-start step 1").
+             exclude 'com/atmmemopt/opt/enchant/ItemEnchantmentsWeakKeyTest.java'
+             exclude 'com/atmmemopt/opt/irons/SpellContainerOptHelperTest.java'
+             exclude 'com/atmmemopt/opt/jei/JeiM33M34RegressionFixTest.java'
+@@ -192,11 +195,11 @@ sourceSets {
+             exclude 'com/atmmemopt/opt/AtmMemOptHelpersTest.java'
+             exclude 'com/atmmemopt/opt/Wave5OptimizationsTest.java'
+             exclude 'com/atmmemopt/opt/WeakCacheReferencesTest.java'
+-            // The 3 "pure-Java" Wave 10 property tests import helpers that are
+-            // gated off above; they are excluded until those helpers are ported.
+-            exclude 'com/atmmemopt/opt/jei/PropertyJeiPrecomputeEquivalenceTest.java'
+-            exclude 'com/atmmemopt/opt/startup/PropertyJsonReloadEquivalenceTest.java'
++            // M32/DROP helper RecipeParallelDecodeHelper and M37/FIX helper
++            // ParallelJsonReloadHelper stay gated; their Wave 10 property tests
++            // are excluded with them (see PROGRESS.md).
+             exclude 'com/atmmemopt/opt/startup/PropertyRecipeParallelEquivalenceTest.java'
 +            exclude 'com/atmmemopt/opt/startup/PropertyJsonReloadEquivalenceTest.java'
-+            exclude 'com/atmmemopt/opt/startup/PropertyRecipeParallelEquivalenceTest.java'
-+            exclude 'com/atmmemopt/mixin/AtmMemOptMixinPluginVerificationTest.java'
-+            exclude 'com/atmmemopt/opt/startup/JeiFilterOptHelperDeferredMergeTest.java'
-+            // 26.1.2 enforces Bootstrap.bootStrap() before DataComponentPatch.Builder
-+            // touches BuiltInRegistries; this test fails at runtime (not a compile issue).
-+            exclude 'com/atmmemopt/opt/jei/JeiTypedItemStackOptHelperTest.java'
-+        }
+             exclude 'com/atmmemopt/mixin/AtmMemOptMixinPluginVerificationTest.java'
+             exclude 'com/atmmemopt/opt/startup/JeiFilterOptHelperDeferredMergeTest.java'
+             // 26.1.2 enforces Bootstrap.bootStrap() before DataComponentPatch.Builder
+diff --git a/src/main/java/com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java b/src/main/java/com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java
+index 233a6fd..dd1bee6 100644
+--- a/src/main/java/com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java
++++ b/src/main/java/com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java
+@@ -6,10 +6,11 @@ import mezz.jei.api.ingredients.ITypedIngredient;
+ import mezz.jei.api.ingredients.subtypes.UidContext;
+ import mezz.jei.api.recipe.RecipeIngredientRole;
+ import mezz.jei.api.recipe.category.IRecipeCategory;
+-import mezz.jei.api.runtime.IIngredientManager;
++import mezz.jei.library.ingredients.IIngredientManagerInternal;
+ import mezz.jei.library.ingredients.RecipeIngredientSupplier;
+ import mezz.jei.library.util.IngredientSupplierHelper;
+-import net.minecraft.resources.ResourceLocation;
++import net.minecraft.resources.Identifier;
++import net.minecraft.util.context.ContextMap;
+ import org.apache.logging.log4j.LogManager;
+ import org.apache.logging.log4j.Logger;
+ 
+@@ -186,7 +187,7 @@ public final class JeiParallelAddRecipesHelper {
      }
- }
  
-@@ -105,7 +216,6 @@ tasks.withType(ProcessResources).configureEach {
-         minecraft_version_range: minecraft_version_range,
-         neo_version            : neo_version,
-         neo_version_range      : neo_version_range,
--        loader_version_range   : loader_version_range,
-         mod_id                 : mod_id,
-         mod_name               : mod_name,
-         mod_license            : mod_license,
-@@ -122,5 +232,5 @@ tasks.withType(ProcessResources).configureEach {
+     /** Only allowlisted, not-yet-blocked namespaces take the parallel path. */
+-    public static boolean shouldParallelize(ResourceLocation typeUid) {
++    public static boolean shouldParallelize(Identifier typeUid) {
+         if (typeUid == null) {
+             return false;
+         }
+@@ -200,13 +201,13 @@ public final class JeiParallelAddRecipesHelper {
+      * (1 chunk = 1 task) and flattens results back in exact original recipe order before
+      * the caller starts the sequential merge.
+      */
+-    public static Batch precompute(ResourceLocation typeUid, IRecipeCategory category, Set hiddenRecipes,
+-                                   IIngredientManager ingredientManager, Set<RecipeIngredientRole> roles,
+-                                   List recipes) {
++    public static Batch precompute(Identifier typeUid, IRecipeCategory category, Set hiddenRecipes,
++                                   IIngredientManagerInternal ingredientManager, ContextMap contextMap,
++                                   Set<RecipeIngredientRole> roles, List recipes) {
+         return precomputeChunks(
+                 recipes,
+                 CHUNK_SIZE,
+-                recipe -> computeOne(recipe, category, hiddenRecipes, ingredientManager, roles),
++                recipe -> computeOne(recipe, category, hiddenRecipes, ingredientManager, contextMap, roles),
+                 recipes.isEmpty() ? null : pool()
+         );
+     }
+@@ -280,13 +281,14 @@ public final class JeiParallelAddRecipesHelper {
+     }
  
- tasks.withType(JavaCompile).configureEach {
-     options.encoding = 'UTF-8'
--    options.release = 21
-+    options.release = 25
- }
-diff --git a/gradle.properties b/gradle.properties
-index b3a3a58..2af5813 100644
---- a/gradle.properties
-+++ b/gradle.properties
-@@ -2,11 +2,10 @@ org.gradle.jvmargs=-Xmx3G
- org.gradle.daemon=true
- org.gradle.parallel=true
+     private static Precomputed computeOne(Object recipe, IRecipeCategory category, Set hiddenRecipes,
+-                                          IIngredientManager ingredientManager, Set<RecipeIngredientRole> roles) {
++                                          IIngredientManagerInternal ingredientManager, ContextMap contextMap,
++                                          Set<RecipeIngredientRole> roles) {
+         try {
+             if (hiddenRecipes.contains(recipe) || !category.isHandled(recipe)) {
+                 return Precomputed.skipped();
+             }
+-            RecipeIngredientSupplier supplier =
+-                    IngredientSupplierHelper.getIngredientSupplier(recipe, category, ingredientManager, roles);
++            RecipeIngredientSupplier supplier = IngredientSupplierHelper.getIngredientSupplier(
++                    recipe, category, ingredientManager, contextMap, roles);
+             IdentityHashMap<Object, Object> uids = new IdentityHashMap<>();
+             for (RecipeIngredientRole role : roles) {
+                 for (ITypedIngredient<?> typed : supplier.getIngredients(role)) {
+@@ -310,12 +312,15 @@ public final class JeiParallelAddRecipesHelper {
+      * Returns null for hidden/unhandled recipes.
+      */
+     public static RecipeIngredientSupplier sequentialSupplier(Object recipe, IRecipeCategory category,
+-                                                              Set hiddenRecipes, IIngredientManager ingredientManager,
++                                                              Set hiddenRecipes,
++                                                              IIngredientManagerInternal ingredientManager,
++                                                              ContextMap contextMap,
+                                                               Set<RecipeIngredientRole> roles) {
+         if (hiddenRecipes.contains(recipe) || !category.isHandled(recipe)) {
+             return null;
+         }
+-        return IngredientSupplierHelper.getIngredientSupplier(recipe, category, ingredientManager, roles);
++        return IngredientSupplierHelper.getIngredientSupplier(
++                recipe, category, ingredientManager, contextMap, roles);
+     }
  
--minecraft_version=1.21.1
--minecraft_version_range=[1.21.1,1.22)
--neo_version=21.1.266
--neo_version_range=[21.1,)
--loader_version_range=[4,)
-+minecraft_version=26.1.2
-+minecraft_version_range=[26.1.2,26.2)
-+neo_version=26.1.2.130
-+neo_version_range=[26.1.2.130,)
+     /** Installs one recipe's precomputed UIDs for the sequential merge of that recipe. */
+diff --git a/src/test/java/com/atmmemopt/opt/PropertyInputImmutabilityTest.java b/src/test/java/com/atmmemopt/opt/PropertyInputImmutabilityTest.java
+index 54e915c..23e3b64 100644
+--- a/src/test/java/com/atmmemopt/opt/PropertyInputImmutabilityTest.java
++++ b/src/test/java/com/atmmemopt/opt/PropertyInputImmutabilityTest.java
+@@ -1,23 +1,10 @@
+ package com.atmmemopt.opt;
  
- mod_id=atmmemopt
- mod_name=AtmMemOpt
-@@ -14,7 +13,7 @@ mod_version=0.1.0
- mod_group_id=com.atmmemopt
- mod_authors=Personal
- mod_license=MIT
--mod_description=Memory optimization and diagnostics mod for ATM10 (Minecraft 1.21.1 / NeoForge).
-+mod_description=Memory optimization and diagnostics mod for ATM10 (Minecraft 26.1.2 / NeoForge 26.1.2.130).
- 
- # Optional local override: pass -Patm10_mods_dir=<path> to compile against local ATM10 mod JARs instead of Maven
- # atm10_mods_dir=
-diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
-index e2847c8..23449a2 100644
---- a/gradle/wrapper/gradle-wrapper.properties
-+++ b/gradle/wrapper/gradle-wrapper.properties
-@@ -1,6 +1,6 @@
- distributionBase=GRADLE_USER_HOME
- distributionPath=wrapper/dists
--distributionUrl=https\://services.gradle.org/distributions/gradle-8.11.1-bin.zip
-+distributionUrl=https\://services.gradle.org/distributions/gradle-9.2.1-bin.zip
- networkTimeout=10000
- validateDistributionUrl=true
- zipStoreBase=GRADLE_USER_HOME
-diff --git a/src/main/java/com/atmmemopt/AtmMemOpt.java b/src/main/java/com/atmmemopt/AtmMemOpt.java
-index f17cf27..924fb8a 100644
---- a/src/main/java/com/atmmemopt/AtmMemOpt.java
-+++ b/src/main/java/com/atmmemopt/AtmMemOpt.java
-@@ -1,323 +1,28 @@
- package com.atmmemopt;
- 
--import com.atmmemopt.command.AtmMemOptCommands;
--import com.atmmemopt.command.AtmMemOptServerCommands;
- import com.atmmemopt.config.AtmMemOptConfig;
--import com.atmmemopt.diag.NativeImageTracker;
--import com.atmmemopt.mixin.AtmMemOptMixinPlugin;
--import com.atmmemopt.opt.climate.ClimateParameterOptHelper;
--import com.atmmemopt.opt.enchant.ItemEnchantmentsOptHelper;
--import com.atmmemopt.opt.font.FontNativeImageHelper;
--import com.atmmemopt.opt.irons.SpellContainerOptHelper;
--import com.atmmemopt.opt.model.BakedQuadOptHelper;
--import com.atmmemopt.opt.model.ModelBakeryAuditHelper;
--import com.atmmemopt.opt.model.ModelVertexOptHelper;
--import com.atmmemopt.opt.jei.JeiParallelAddRecipesHelper;
+ import com.atmmemopt.opt.climate.ClimateParameterOptHelper;
 -import com.atmmemopt.opt.jei.JeiFuelRecipeCacheHelper;
--import com.atmmemopt.opt.jei.JeiTypedItemStackOptHelper;
--import com.atmmemopt.opt.jei.JeiUidMemoizationHelper;
+ import com.atmmemopt.opt.jei.JeiParallelCategoryPolicy;
+-import com.atmmemopt.opt.model.BakedQuadOptHelper;
+-import com.atmmemopt.opt.shapes.VoxelShapeOptHelper;
+-import com.atmmemopt.opt.startup.JeiFilterOptHelper;
+-import com.atmmemopt.opt.startup.ParallelJsonReloadHelper;
+-import com.atmmemopt.opt.startup.ReloadProfiler;
+-import com.atmmemopt.opt.startup.StartupSampleAggregator;
+-import com.atmmemopt.opt.startup.RecipeMemoizationHelper;
+ import com.atmmemopt.opt.startup.RecipeMemoizationPolicy;
+-import com.atmmemopt.opt.startup.RecipeParallelDecodeHelper;
+ import com.atmmemopt.opt.startup.RecipeParallelDecodePolicy;
+-import com.atmmemopt.opt.irons.SpellContainerOptHelper;
+-import io.redspace.ironsspellbooks.api.spells.SpellSlot;
+-import net.minecraft.server.packs.resources.PreparableReloadListener;
+-import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+-import it.unimi.dsi.fastutil.doubles.DoubleList;
++import com.atmmemopt.opt.startup.StartupSampleAggregator;
+ import net.minecraft.world.level.biome.Climate;
+ import org.junit.jupiter.api.Test;
+ 
+@@ -28,18 +15,23 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Random;
+ import java.util.Set;
+-import java.util.concurrent.Callable;
+ 
+ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+-import static org.junit.jupiter.api.Assertions.assertNull;
+-import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ /**
+  * P2 (INPUT IMMUTABILITY). Guards audit findings M-01/M-02 (Wave 6/7a): Climate.Parameter
+  * interning overwrote the caller's array, and other helpers mutated caller-owned arrays or
+  * collections. Every reachable helper that accepts an array/collection is called on a deep
+  * snapshot of its input, and the snapshot must still be identical afterwards.
++ *
++ * 26.1.2 port: the cases backed by helpers that are gated off in this step are recorded in
++ * PROGRESS.md ("Port-start step 1") and are not compiled here: BakedQuadOptHelper (M15 DROP),
++ * VoxelShapeOptHelper (M7 FIX), JeiFilterOptHelper (M8a, missing JEI sorting API),
++ * RecipeParallelDecodeHelper/RecipeMemoizationHelper (M32/M35 DROP), ReloadProfiler (M8c),
++ * ParallelJsonReloadHelper (M37), SpellContainerOptHelper (M3 BLOCKED - its
++ * io.redspace.ironsspellbooks SpellSlot import was removed with that case). The
++ * string-sequence case retains only its version-agnostic policy calls.
+  */
+ class PropertyInputImmutabilityTest {
+ 
+@@ -60,27 +52,12 @@ class PropertyInputImmutabilityTest {
+         return input.clone();
+     }
+ 
+-    private static double[] snapshot(DoubleList input) {
+-        double[] copy = new double[input.size()];
+-        for (int i = 0; i < copy.length; i++) {
+-            copy[i] = input.getDouble(i);
+-        }
+-        return copy;
+-    }
+-
+     private static Map<Thread, StackTraceElement[]> snapshotStacks(Map<Thread, StackTraceElement[]> input) {
+         Map<Thread, StackTraceElement[]> copy = new LinkedHashMap<>();
+         input.forEach((thread, frames) -> copy.put(thread, frames == null ? null : frames.clone()));
+         return copy;
+     }
+ 
+-    private static void assertDoubleListUnchanged(double[] snapshot, DoubleList input, String context) {
+-        assertEquals(snapshot.length, input.size(), context + ": size");
+-        for (int i = 0; i < snapshot.length; i++) {
+-            assertEquals(snapshot[i], input.getDouble(i), context + ": element " + i);
+-        }
+-    }
+-
+     @Test
+     void p2ClimateInternArrayDoesNotMutateCallerArray() {
+         Random random = new Random(0x5EED_0000_0000_0001L);
+@@ -97,36 +74,6 @@ class PropertyInputImmutabilityTest {
+         }
+     }
+ 
+-    @Test
+-    void p2BakedQuadInternVerticesDoesNotMutateCallerArray() {
+-        Random random = new Random(0x5EED_0000_0000_0002L);
+-        for (int iteration = 0; iteration < 220; iteration++) {
+-            int[] input = new int[iteration % 11 == 0 ? 0 : 1 + random.nextInt(40)];
+-            for (int i = 0; i < input.length; i++) {
+-                input[i] = random.nextInt();
+-            }
+-            int[] before = snapshot(input);
+-            BakedQuadOptHelper.internVertices(input);
+-            assertArrayEquals(before, input, "case=" + iteration + ": caller vertex array must be untouched");
+-        }
+-    }
+-
+-    @Test
+-    void p2VoxelShapeInternDoubleListDoesNotMutateCallerList() {
+-        Random random = new Random(0x5EED_0000_0000_0003L);
+-        for (int iteration = 0; iteration < 220; iteration++) {
+-            int size = iteration % 13 == 0 ? 0 : 1 + random.nextInt(8);
+-            double[] values = new double[size];
+-            for (int i = 0; i < size; i++) {
+-                values[i] = random.nextInt(5) * 0.25d;
+-            }
+-            DoubleArrayList input = DoubleArrayList.wrap(values.clone());
+-            double[] before = snapshot(input);
+-            VoxelShapeOptHelper.internDoubleList(input);
+-            assertDoubleListUnchanged(before, input, "case=" + iteration);
+-        }
+-    }
+-
+     @Test
+     void p2PurePolicyHelpersDoNotMutateCallerArraysOrSets() {
+         Random random = new Random(0x5EED_0000_0000_0004L);
+@@ -173,61 +120,10 @@ class PropertyInputImmutabilityTest {
+             RecipeParallelDecodePolicy.fingerprint(values);
+             RecipeParallelDecodePolicy.fingerprintHex(values);
+             RecipeMemoizationPolicy.sha256Hex(values);
+-            RecipeMemoizationHelper.recordFingerprint(values);
+-            RecipeParallelDecodeHelper.recordApply(values, iteration % 2 == 0, 1);
+             assertEquals(before, values, "case=" + iteration + ": list must be untouched");
+         }
+     }
+ 
+-    @Test
+-    void p2JeiFilterMergeDoesNotMutateCallerCollections() {
+-        Random random = new Random(0x5EED_0000_0000_0006L);
+-        for (int iteration = 0; iteration < 200; iteration++) {
+-            List<Object> snapshotList = new ArrayList<>();
+-            List<Object> pending = new ArrayList<>();
+-            for (int i = 0; i < random.nextInt(24); i++) {
+-                snapshotList.add(new String("element_" + random.nextInt(12)));
+-            }
+-            for (int i = 0; i < random.nextInt(16); i++) {
+-                pending.add(new String("pending_" + random.nextInt(12)));
+-            }
+-            List<Object> snapshotBefore = snapshot(snapshotList);
+-            List<Object> pendingBefore = snapshot(pending);
+-            List<Object> merged = JeiFilterOptHelper.mergeDeferredSnapshot(snapshotList, pending);
+-            assertEquals(snapshotBefore, snapshotList, "snapshot list must be untouched");
+-            assertEquals(pendingBefore, pending, "pending collection must be untouched");
+-            assertEquals(snapshotList.size() + pending.size(), merged.size());
+-        }
+-    }
+-
+-    @Test
+-    void p2ParallelHelpersDoNotMutateCallerLists() {
+-        Random random = new Random(0x5EED_0000_0000_0007L);
+-        for (int iteration = 0; iteration < 180; iteration++) {
+-            int size = 1 + random.nextInt(300);
+-            List<RecipeParallelDecodeHelper.Input<Integer>> inputs = new ArrayList<>(size);
+-            List<Callable<String>> tasks = new ArrayList<>(size);
+-            for (int i = 0; i < size; i++) {
+-                final int index = i;
+-                inputs.add(new RecipeParallelDecodeHelper.Input<>("ns:r" + index, null, () -> index));
+-                tasks.add(() -> "v" + index);
+-            }
+-            List<RecipeParallelDecodeHelper.Input<Integer>> inputsBefore = snapshot(inputs);
+-            List<Callable<String>> tasksBefore = snapshot(tasks);
+-
+-            RecipeParallelDecodeHelper.decodeAll(inputs, iteration % 2 == 0);
+-            ParallelJsonReloadHelper.parseAllParallel(tasks);
+-            JeiFuelRecipeCacheHelper.put(new Object(), tasks);
+-
+-            assertEquals(inputsBefore.size(), inputs.size(), "decode inputs must be untouched");
+-            for (int i = 0; i < size; i++) {
+-                assertTrue(inputsBefore.get(i) == inputs.get(i), "input " + i + " preserved");
+-                assertTrue(tasksBefore.get(i) == tasks.get(i), "task " + i + " preserved");
+-            }
+-        }
+-        JeiFuelRecipeCacheHelper.clearCache();
+-    }
+-
+     @Test
+     void p2SampleAggregatorDoesNotMutateCallerStackArrays() {
+         Random random = new Random(0x5EED_0000_0000_0008L);
+@@ -251,33 +147,4 @@ class PropertyInputImmutabilityTest {
+             }
+         }
+     }
+-
+-    @Test
+-    void p2EmptySlotArrayAndReloadListenerListAreCallerSafe() {
+-        Random random = new Random(0x5EED_0000_0000_0009L);
+-        for (int iteration = 0; iteration < 200; iteration++) {
+-            // M-02: the returned array must be caller-owned; mutating it must not
+-            // poison the cached empty-slot sentinel.
+-            int length = random.nextInt(8);
+-            SpellSlot[] fromHelper = SpellContainerOptHelper.getEmptySlotArray(length);
+-            assertEquals(length, fromHelper.length);
+-            for (int i = 0; i < length; i++) {
+-                assertNull(fromHelper[i]);
+-            }
+-            if (length > 0) {
+-                fromHelper[0] = new SpellSlot(null, 1);
+-                SpellSlot[] secondCall = SpellContainerOptHelper.getEmptySlotArray(length);
+-                assertNull(secondCall[0],
+-                        "Mutating the returned array must not poison the cached empty slot array");
+-            }
+-
+-            List<PreparableReloadListener> listeners = new ArrayList<>();
+-            for (int i = 0; i < random.nextInt(6); i++) {
+-                listeners.add(null); // createSession only wraps delegates; no reload is executed
+-            }
+-            List<PreparableReloadListener> listenersBefore = snapshot(listeners);
+-            ReloadProfiler.createSession(listeners);
+-            assertEquals(listenersBefore, listeners);
+-        }
+-    }
+ }
+diff --git a/src/test/java/com/atmmemopt/opt/PropertyInterningTransparencyTest.java b/src/test/java/com/atmmemopt/opt/PropertyInterningTransparencyTest.java
+index 2fbeedc..0701599 100644
+--- a/src/test/java/com/atmmemopt/opt/PropertyInterningTransparencyTest.java
++++ b/src/test/java/com/atmmemopt/opt/PropertyInterningTransparencyTest.java
+@@ -3,22 +3,9 @@ package com.atmmemopt.opt;
+ import com.atmmemopt.opt.climate.ClimateParameterOptHelper;
+ import com.atmmemopt.opt.jei.JeiTypedItemStackOptHelper;
+ import com.atmmemopt.opt.model.ModelVertexOptHelper;
 -import com.atmmemopt.opt.nbt.NbtInternOptHelper;
 -import com.atmmemopt.opt.patch.DataComponentPatchOptHelper;
--import com.atmmemopt.opt.render.BerCullingHelper;
--import com.atmmemopt.opt.render.EntityCullingHelper;
--import com.atmmemopt.opt.render.LightTextureOptHelper;
--import com.atmmemopt.opt.render.ParticleCullingHelper;
--import com.atmmemopt.opt.render.SkyFogSamplerOptHelper;
--import com.atmmemopt.opt.render.UnfocusedFpsLimitHelper;
 -import com.atmmemopt.opt.resloc.ResourceLocationOptHelper;
 -import com.atmmemopt.opt.shapes.VoxelShapeOptHelper;
--import com.atmmemopt.opt.startup.AetherOptHelper;
--import com.atmmemopt.opt.startup.KubeJsSkipLogFilter;
--import com.atmmemopt.opt.startup.ParallelJsonReloadHelper;
--import com.atmmemopt.opt.startup.RecipeMemoizationHelper;
--import com.atmmemopt.opt.startup.RecipeParallelDecodeHelper;
--import com.atmmemopt.opt.startup.ReloadProfiler;
--import com.atmmemopt.opt.startup.StartupLogSpamFilter;
--import com.atmmemopt.opt.startup.StartupSampler;
--import com.atmmemopt.opt.storage.RegionCompressionOptHelper;
--import com.atmmemopt.opt.tags.TagEntryOptHelper;
--import com.atmmemopt.opt.text.LiteralContentsOptHelper;
+ import com.atmmemopt.opt.text.LiteralContentsOptHelper;
 -import com.atmmemopt.opt.text.StyleOptHelper;
--import com.atmmemopt.opt.tick.EntityMergeOptHelper;
--import com.atmmemopt.opt.tick.EntityPushThrottleHelper;
--import com.atmmemopt.opt.tick.MobAiThrottleHelper;
--import com.mojang.logging.LogUtils;
--import net.minecraft.client.gui.screens.TitleScreen;
--import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
--import net.neoforged.api.distmarker.Dist;
- import net.neoforged.bus.api.IEventBus;
- import net.neoforged.fml.ModContainer;
--import net.neoforged.fml.ModList;
- import net.neoforged.fml.common.Mod;
- import net.neoforged.fml.config.ModConfig;
--import net.neoforged.fml.event.config.ModConfigEvent;
--import net.neoforged.fml.loading.FMLEnvironment;
--import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
--import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
--import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
--import net.neoforged.neoforge.client.event.ScreenEvent;
--import net.neoforged.neoforge.common.NeoForge;
--import net.neoforged.neoforge.event.RegisterCommandsEvent;
--import net.neoforged.neoforge.event.TagsUpdatedEvent;
--import net.neoforged.neoforge.event.server.ServerStoppedEvent;
- import org.slf4j.Logger;
--
-+import org.slf4j.LoggerFactory;
-+
-+/**
-+ * Minimal 26.1.2 scaffold entry point.
+-import com.mojang.serialization.Codec;
+-import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+-import it.unimi.dsi.fastutil.doubles.DoubleList;
+ import net.minecraft.core.Holder;
+-import net.minecraft.core.component.DataComponentPatch;
+-import net.minecraft.core.component.DataComponentType;
+-import net.minecraft.nbt.StringTag;
+-import net.minecraft.network.chat.Style;
+ import net.minecraft.network.chat.contents.PlainTextContents;
+-import net.minecraft.resources.ResourceLocation;
+ import net.minecraft.world.item.Item;
+ import net.minecraft.world.level.biome.Climate;
+ import org.joml.Vector3f;
+@@ -37,6 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
+  * P3 (CACHE TRANSPARENCY). Guards the intern-cache invariant behind PR #30/#31-style recipe
+  * state: interning may share instances but must never change equals()/hashCode() or any other
+  * observable value. Each helper is exercised with cache cold, warm and after clear().
 + *
-+ * <p>All optimization modules are gated off in this scaffold step. The original
-+ * full initialization body is retained in git history (base d828439) and will be
-+ * restored module-by-module in later port steps; it cannot compile against 26.1.2
-+ * as-is (removed NeoForge event and gated helper APIs). See PROGRESS.md.
-+ */
- @Mod(AtmMemOpt.MOD_ID)
--public class AtmMemOpt {
-+public final class AtmMemOpt {
-     public static final String MOD_ID = "atmmemopt";
--    public static final Logger LOGGER = LogUtils.getLogger();
-+    public static final Logger LOGGER = LoggerFactory.getLogger("AtmMemOpt");
++ * 26.1.2 port: cases backed by gated helpers are recorded in PROGRESS.md ("Port-start step 1")
++ * and are not compiled here: ResourceLocationOptHelper (M12 FIX - the 1.21.1
++ * {@code net.minecraft.resources.ResourceLocation} case is the {@code Identifier} rename
++ * deferred with M12), NbtInternOptHelper (M40, removed StringTag.getAsString()),
++ * DataComponentPatchOptHelper (M10, removed APIs + gated accessor mixin), VoxelShapeOptHelper
++ * (M7 FIX) and StyleOptHelper (M22 FIX). The retained cases use only KEEP helpers that compile
++ * unchanged on 26.1.2.
+  */
+ class PropertyInterningTransparencyTest {
  
-     public AtmMemOpt(IEventBus modEventBus, ModContainer modContainer) {
--        // M31 (diagnostics): earliest observable point for the startup sampler. Self-gates
--        // on the early-read enableStartupSampler flag (default OFF) and the physical client.
--        StartupSampler.start();
+@@ -47,63 +42,6 @@ class PropertyInterningTransparencyTest {
+         flag.set(null, true);
+     }
+ 
+-    @Test
+-    void p3ResourceLocationInterningColdWarmClearKeepsEqualsAndHashCode() {
+-        for (int iteration = 0; iteration < 220; iteration++) {
+-            ResourceLocationOptHelper.clearWeakCache();
+-            String namespace = "p3_ns_" + (iteration % 17);
+-            String path = "path_" + iteration;
+-            ResourceLocation input = ResourceLocation.fromNamespaceAndPath(namespace, path);
+-            ResourceLocation cold = ResourceLocationOptHelper.intern(input);
+-            assertEquals(input, cold);
+-            assertEquals(input.hashCode(), cold.hashCode());
 -
--        // M29 extension: install before KubeJS loads its server scripts/datapacks. install()
--        // self-gates on KubeJS presence and the early-read value of enableKubeJsSkipLogOpt.
--        KubeJsSkipLogFilter.install();
+-            ResourceLocation equalCopy = ResourceLocation.fromNamespaceAndPath(
+-                    new String(namespace), new String(path));
+-            ResourceLocation warm = ResourceLocationOptHelper.intern(equalCopy);
+-            assertSame(cold, warm, "warm interning must return the canonical instance");
+-            assertEquals(input, warm);
+-            assertEquals(input.hashCode(), warm.hashCode());
 -
--        // M38b: install targeted startup/reload log-spam filter early to cut disk I/O.
--        // M-06: applied directly (no mixin), so register it for status like mixin modules.
--        if (StartupLogSpamFilter.install()) {
--            AtmMemOptMixinPlugin.recordDirectlyApplied("M38b");
+-            ResourceLocationOptHelper.clearWeakCache();
+-            ResourceLocation afterClear = ResourceLocationOptHelper.intern(
+-                    ResourceLocation.fromNamespaceAndPath(namespace, path));
+-            assertNotSame(cold, afterClear, "a cleared cache must not leak the old instance");
+-            assertEquals(input, afterClear);
+-            assertEquals(input.hashCode(), afterClear.hashCode());
 -        }
--
-         modContainer.registerConfig(ModConfig.Type.COMMON, AtmMemOptConfig.SPEC, "atmmemopt-common.toml");
--
--        // M32/M35/M37/M38a/M43: read early config values before ModConfig finishes loading.
--        RecipeParallelDecodeHelper.refreshConfig();
--        RecipeMemoizationHelper.refreshConfig();
--        ParallelJsonReloadHelper.refreshConfig();
--        AetherOptHelper.refreshConfig();
--        RegionCompressionOptHelper.applyConfiguredMode();
--        // M-06: M38a is applied by a helper rather than a mixin; reflect that in [IO] status.
--        if (RegionCompressionOptHelper.isApplied()) {
--            AtmMemOptMixinPlugin.recordDirectlyApplied("M38a");
--        }
--
--        // Event-driven JVM low-memory guard: auto-purges bounded caches under high heap pressure.
--        com.atmmemopt.opt.memory.MemoryPressureGuard.install(AtmMemOpt::purgeBoundedCachesOnMemoryPressure);
--
--        modEventBus.addListener((ModConfigEvent.Loading event) -> refreshCachedConfig(event.getConfig()));
--        modEventBus.addListener((ModConfigEvent.Reloading event) -> refreshCachedConfig(event.getConfig()));
--
--        NeoForge.EVENT_BUS.addListener((RegisterCommandsEvent event) ->
--                AtmMemOptServerCommands.register(event.getDispatcher()));
--
--        NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> clearWorldScopedCaches());
--        NeoForge.EVENT_BUS.addListener((TagsUpdatedEvent event) -> {
--            // M3 joins M6/M10/M16 here: Iron's registry objects are replaced on tag reload.
--            if (ModList.get().isLoaded("irons_spellbooks")) {
--                IronsCacheBridge.clearWeakCache();
--            }
--            ItemEnchantmentsOptHelper.clearCache();
--            DataComponentPatchOptHelper.clearCache();
--            TagEntryOptHelper.clearCache();
--            // M35: tag content feeds condition evaluation; stale holders must not survive.
--            RecipeMemoizationHelper.clearCache();
--            if (FMLEnvironment.dist == Dist.CLIENT) {
--                JeiTypedItemStackOptHelper.clearCache();
--                JeiFuelRecipeCacheHelper.clearCache();
--                if (ModList.get().isLoaded("jei")) {
--                    JeiUidMemoBridge.clearCache();
--                }
--            }
--        });
--
--        if (FMLEnvironment.dist == Dist.CLIENT) {
--            ClientInit.register(modEventBus);
--        }
--
--        StartupSampler.recordMarker("AtmMemOpt constructor end");
--        LOGGER.info("AtmMemOpt initialized.");
--    }
--
--    private static void clearWorldScopedCaches() {
--        ItemEnchantmentsOptHelper.clearCache();
--        DataComponentPatchOptHelper.clearCache();
--        ClimateParameterOptHelper.clearCache();
--        TagEntryOptHelper.clearCache();
--        StyleOptHelper.clearCache();
--        LiteralContentsOptHelper.clearCache();
--        NbtInternOptHelper.clearCache();
--        com.atmmemopt.opt.tick.BiomeLookupOptHelper.invalidateAll();
--        RecipeMemoizationHelper.clearCache();
--        RecipeParallelDecodeHelper.resetDiag();
--        // m-11: canonicals that otherwise survive until TagsUpdatedEvent / memory pressure
--        // must not outlive a world either (logout -> relogin can change registry contents).
--        VoxelShapeOptHelper.clearWeakCaches();
--        if (FMLEnvironment.dist == Dist.CLIENT) {
--            BakedQuadOptHelper.clearCache();
--            JeiTypedItemStackOptHelper.clearCache();
--            JeiFuelRecipeCacheHelper.clearCache();
--            LightTextureOptHelper.reset();
--            SkyFogSamplerOptHelper.reset();
--            if (ModList.get().isLoaded("jei")) {
--                JeiUidMemoBridge.clearCache();
--                JeiParallelBridge.resetDiag();
--            }
--        }
--        // Strong Class keys in the render diag maps must not survive logout/server stop.
--        BerCullingHelper.clearClassStats();
--        EntityCullingHelper.clearClassStats();
--        if (ModList.get().isLoaded("irons_spellbooks")) {
--            IronsCacheBridge.clearWeakCache();
--        }
--    }
--
--    private static void purgeBoundedCachesOnMemoryPressure() {
--        ItemEnchantmentsOptHelper.clearCache();
--        VoxelShapeOptHelper.clearWeakCaches();
--        DataComponentPatchOptHelper.clearCache();
 -        ResourceLocationOptHelper.clearWeakCache();
--        ClimateParameterOptHelper.clearCache();
--        TagEntryOptHelper.clearCache();
--        StyleOptHelper.clearCache();
--        LiteralContentsOptHelper.clearCache();
+-    }
+-
+-    @Test
+-    void p3NbtInterningColdWarmClearKeepsEqualsAndHashCode() {
+-        for (int iteration = 0; iteration < 220; iteration++) {
+-            NbtInternOptHelper.clearCache();
+-            String text = "p3_nbt_" + iteration;
+-            StringTag input = StringTag.valueOf(text);
+-            StringTag cold = NbtInternOptHelper.internStringTag(input);
+-            assertEquals(input, cold);
+-            assertEquals(input.hashCode(), cold.hashCode());
+-            StringTag warm = NbtInternOptHelper.internStringTag(StringTag.valueOf(new String(text)));
+-            assertSame(cold, warm);
+-            assertEquals(input, warm);
+-            assertEquals(input.hashCode(), warm.hashCode());
+-
+-            String key = new String("p3_key_" + (iteration % 37));
+-            String coldKey = NbtInternOptHelper.internKey(key);
+-            String warmKey = NbtInternOptHelper.internKey(new String("p3_key_" + (iteration % 37)));
+-            assertEquals(key, coldKey);
+-            assertEquals(key.hashCode(), coldKey.hashCode());
+-            assertSame(coldKey, warmKey);
+-            NbtInternOptHelper.clearCache();
+-            StringTag afterClear = NbtInternOptHelper.internStringTag(StringTag.valueOf(new String(text)));
+-            assertNotSame(cold, afterClear);
+-            assertEquals(input, afterClear);
+-            assertEquals(input.hashCode(), afterClear.hashCode());
+-        }
 -        NbtInternOptHelper.clearCache();
--        // C-06: M35's decoded-recipe map is bounded but strongly held; drop it under pressure.
--        // clearCache() only resets CACHE + cachedGlobalKey, so memoization semantics and the
--        // globalKey invalidation logic stay untouched (same API used by the world-scope purge).
--        RecipeMemoizationHelper.clearCache();
--        if (ModList.get().isLoaded("irons_spellbooks")) {
--            IronsCacheBridge.clearWeakCache();
--        }
--        if (FMLEnvironment.dist == Dist.CLIENT) {
--            BakedQuadOptHelper.clearCache();
--            ModelVertexOptHelper.clearCache();
--            JeiTypedItemStackOptHelper.clearCache();
--            JeiFuelRecipeCacheHelper.clearCache();
--            if (ModList.get().isLoaded("jei")) {
--                JeiUidMemoBridge.clearCache();
--            }
--        }
 -    }
 -
--    private static void refreshCachedConfig(ModConfig config) {
--        if (config.getSpec() != AtmMemOptConfig.SPEC) {
--            return;
+     @Test
+     void p3ClimateParameterInterningColdWarmClearKeepsEqualsAndHashCode() {
+         Random random = new Random(0x5EED_0000_0000_3303L);
+@@ -137,32 +75,6 @@ class PropertyInterningTransparencyTest {
+         ClimateParameterOptHelper.clearCache();
+     }
+ 
+-    @Test
+-    void p3DataComponentPatchInterningColdWarmClearKeepsEqualsAndHashCode() {
+-        DataComponentType<Integer> type = DataComponentType.<Integer>builder().persistent(Codec.INT).build();
+-        for (int iteration = 0; iteration < 180; iteration++) {
+-            DataComponentPatchOptHelper.clearCache();
+-            int value = iteration % 31;
+-            DataComponentPatch input = DataComponentPatch.builder().set(type, value).build();
+-            DataComponentPatch cold = DataComponentPatchOptHelper.intern(input);
+-            assertEquals(input, cold);
+-            assertEquals(input.hashCode(), cold.hashCode());
+-            DataComponentPatch warm = DataComponentPatchOptHelper.intern(
+-                    DataComponentPatch.builder().set(type, value).build());
+-            assertSame(cold, warm, "warm interning must return the canonical patch");
+-            assertEquals(input, warm);
+-            assertEquals(input.hashCode(), warm.hashCode());
+-
+-            DataComponentPatchOptHelper.clearCache();
+-            DataComponentPatch afterClear = DataComponentPatchOptHelper.intern(
+-                    DataComponentPatch.builder().set(type, value).build());
+-            assertNotSame(cold, afterClear, "a cleared cache must not leak the old patch");
+-            assertEquals(input, afterClear);
+-            assertEquals(input.hashCode(), afterClear.hashCode());
 -        }
--        com.atmmemopt.opt.memory.MemoryPressureGuard.refreshConfig();
--        ItemEnchantmentsOptHelper.refreshConfig();
--        VoxelShapeOptHelper.refreshConfig();
--        DataComponentPatchOptHelper.refreshConfig();
--        ResourceLocationOptHelper.refreshConfig();
--        ClimateParameterOptHelper.refreshConfig();
--        TagEntryOptHelper.refreshConfig();
--        ReloadProfiler.refreshConfig();
--        KubeJsSkipLogFilter.refreshConfig();
--        StartupLogSpamFilter.refreshConfig();
--        StyleOptHelper.refreshConfig();
--        LiteralContentsOptHelper.refreshConfig();
--        NbtInternOptHelper.refreshConfig();
--        if (ModList.get().isLoaded("irons_spellbooks")) {
--            IronsCacheBridge.refreshConfig();
--        }
--        MobAiThrottleHelper.refreshConfig();
--        EntityPushThrottleHelper.refreshConfig();
--        EntityMergeOptHelper.refreshConfig();
--        RecipeParallelDecodeHelper.refreshConfig();
--        RecipeMemoizationHelper.refreshConfig();
--        ParallelJsonReloadHelper.refreshConfig();
--        AetherOptHelper.refreshConfig();
--        RegionCompressionOptHelper.applyConfiguredMode();
--        if (FMLEnvironment.dist == Dist.CLIENT) {
--            ClientInit.refreshConfig();
--        }
+-        DataComponentPatchOptHelper.clearCache();
 -    }
 -
--    private static final class IronsCacheBridge {
--        private static void clearWeakCache() {
--            SpellContainerOptHelper.clearWeakCache();
--        }
+     @Test
+     void p3SmallValueInterningColdWarmClearKeepsEqualsAndHashCode() {
+         Random random = new Random(0x5EED_0000_0000_3333L);
+@@ -197,42 +109,14 @@ class PropertyInterningTransparencyTest {
+             assertNotSame(coldText, afterClearText);
+             assertEquals(coldText, afterClearText);
+             assertEquals(coldText.hashCode(), afterClearText.hashCode());
 -
--        private static void refreshConfig() {
--            SpellContainerOptHelper.refreshConfig();
--        }
--    }
+-            // DoubleArrayList coordinate lists: cached by exact double bits.
+-            // Four entries avoids the static 2/3-element sentinel lists in the helper.
+-            double[] coords = {0.125d, random.nextInt(4) * 0.25d, 0.625d, 0.875d};
+-            VoxelShapeOptHelper.clearWeakCaches();
+-            DoubleList coldList = VoxelShapeOptHelper.internDoubleList(new DoubleArrayList(coords.clone()));
+-            DoubleList warmList = VoxelShapeOptHelper.internDoubleList(new DoubleArrayList(coords.clone()));
+-            assertSame(coldList, warmList);
+-            assertEquals(new DoubleArrayList(coords), warmList);
+-            assertEquals(coldList.hashCode(), warmList.hashCode());
+-            VoxelShapeOptHelper.clearWeakCaches();
+-            DoubleList afterClearList = VoxelShapeOptHelper.internDoubleList(new DoubleArrayList(coords.clone()));
+-            assertNotSame(coldList, afterClearList);
+-            assertEquals(coldList, afterClearList);
+-            assertEquals(coldList.hashCode(), afterClearList.hashCode());
+         }
+         ModelVertexOptHelper.clearCache();
+         LiteralContentsOptHelper.clearCache();
+-        VoxelShapeOptHelper.clearWeakCaches();
+     }
+ 
+     @Test
+-    void p3StyleAndJeiPlainInterningDoNotChangeObservableValues() {
++    void p3JeiPlainInterningDoesNotChangeObservableValues() {
+         for (int iteration = 0; iteration < 200; iteration++) {
+-            // Without the mixin accessor, StyleOptHelper deliberately degrades to no-op.
+-            Style style = Style.EMPTY.withBold(iteration % 2 == 0).withItalic(iteration % 3 == 0);
+-            StyleOptHelper.clearCache();
+-            Style coldStyle = StyleOptHelper.intern(style);
+-            Style warmStyle = StyleOptHelper.intern(style);
+-            assertSame(style, coldStyle);
+-            assertSame(style, warmStyle);
+-            assertEquals(style, warmStyle);
+-            assertEquals(style.hashCode(), warmStyle.hashCode());
+-            StyleOptHelper.clearCache();
+-            assertSame(style, StyleOptHelper.intern(style));
 -
--    private static final class ClientInit {
--        private static void register(IEventBus modEventBus) {
--            NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
--                    AtmMemOptCommands.register(event.getDispatcher()));
--            if (AtmMemOptConfig.getEarlyBoolean("enableStartupSampler", false)) {
--                // TitleScreen#init marks the end of the observable startup window for M31.
--                NeoForge.EVENT_BUS.addListener((ScreenEvent.Init.Post event) -> {
--                    if (event.getScreen() instanceof TitleScreen) {
--                        StartupSampler.onTitleScreen();
--                    }
--                });
--            }
--            NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
--                clearWorldScopedCaches();
--                BakedQuadOptHelper.clearCache();
--                ModelVertexOptHelper.clearCache();
--                JeiTypedItemStackOptHelper.clearCache();
--                JeiFuelRecipeCacheHelper.clearCache();
--                if (ModList.get().isLoaded("jei")) {
--                    JeiUidMemoBridge.clearCache();
--                }
--                FontNativeImageHelper.reset();
--                ModelBakeryAuditHelper.reset();
--            });
--            modEventBus.addListener((RegisterClientReloadListenersEvent event) ->
--                    event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> {
--                        int cleared = BakedQuadOptHelper.clearCache();
--                        ModelVertexOptHelper.clearCache();
--                        StyleOptHelper.clearCache();
--                        LiteralContentsOptHelper.clearCache();
--                        if (cleared > 0) {
--                            LOGGER.debug("[AtmMemOpt] Cleared {} BakedQuad cache entries on resource reload.", cleared);
--                        }
--                        // Diagnostics only: reset font counters and audit reachable staging maps.
--                        FontNativeImageHelper.reset();
--                        ModelBakeryAuditHelper.audit();
--                    }));
--        }
--
--        private static void refreshConfig() {
--            NativeImageTracker.refreshConfig();
--            BerCullingHelper.refreshConfig();
--            UnfocusedFpsLimitHelper.refreshConfig();
--            ParticleCullingHelper.refreshConfig();
--            EntityCullingHelper.refreshConfig();
--            LightTextureOptHelper.refreshConfig();
--            SkyFogSamplerOptHelper.refreshConfig();
--            BakedQuadOptHelper.refreshConfig();
--            ModelVertexOptHelper.refreshConfig();
--            JeiTypedItemStackOptHelper.refreshConfig();
--            if (ModList.get().isLoaded("jei")) {
--                JeiUidMemoBridge.refreshConfig();
--                JeiParallelBridge.refreshConfig();
--            }
--            FontNativeImageHelper.refreshConfig();
--            ModelBakeryAuditHelper.refreshConfig();
--        }
--    }
--
--    /**
--     * Lazy bridge: this class is only initialized on the physical client with JEI present,
--     * so the JEI API types in {@link JeiUidMemoizationHelper} never load on a dedicated
--     * server or a client without JEI.
--     */
--    private static final class JeiUidMemoBridge {
--        private static void refreshConfig() {
--            JeiUidMemoizationHelper.refreshConfig();
--        }
--
--        private static void clearCache() {
--            JeiUidMemoizationHelper.clearCache();
--        }
--    }
--
--    /** Lazy bridge for M34; keeps JEI API types off a dedicated server / JEI-less client. */
--    private static final class JeiParallelBridge {
--        private static void refreshConfig() {
--            JeiParallelAddRecipesHelper.refreshConfig();
--        }
--
--        private static void resetDiag() {
--            JeiParallelAddRecipesHelper.resetDiag();
--        }
-+        LOGGER.info("[AtmMemOpt] 26.1.2 scaffold initialized; optimization modules are gated off.");
+             Holder<Item> holder = Holder.direct(null);
+             String value = new String("p3-jei-typed-" + (iteration % 23));
+             JeiTypedItemStackOptHelper.clearCache();
+@@ -247,7 +131,6 @@ class PropertyInterningTransparencyTest {
+             assertEquals(value, afterClear);
+             assertEquals(value.hashCode(), afterClear.hashCode());
+         }
+-        StyleOptHelper.clearCache();
+         JeiTypedItemStackOptHelper.clearCache();
      }
  }
-diff --git a/src/main/resources/META-INF/neoforge.mods.toml b/src/main/resources/META-INF/neoforge.mods.toml
-index e0feaaf..af6e580 100644
---- a/src/main/resources/META-INF/neoforge.mods.toml
-+++ b/src/main/resources/META-INF/neoforge.mods.toml
-@@ -1,5 +1,5 @@
- modLoader="javafml"
--loaderVersion="${loader_version_range}"
-+loaderVersion="[4,)"
- license="${mod_license}"
+diff --git a/src/test/java/com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java b/src/test/java/com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java
+index f0df8a2..92f27af 100644
+--- a/src/test/java/com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java
++++ b/src/test/java/com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java
+@@ -1,31 +1,24 @@
+ package com.atmmemopt.opt;
  
- [[mods]]
-diff --git a/src/main/resources/atmmemopt.mixins.json b/src/main/resources/atmmemopt.mixins.json
-index 5a2816a..e18dfaf 100644
---- a/src/main/resources/atmmemopt.mixins.json
-+++ b/src/main/resources/atmmemopt.mixins.json
-@@ -2,89 +2,30 @@
-   "client": [
-     "iris.PipelineManagerMixin",
-     "diag.NativeImageDiagMixin",
--    "startup.JeiElementPrefixParserInvoker",
--    "startup.JeiIngredientFilterInvoker",
--    "startup.JeiIngredientFilterRegistrationMixin",
--    "startup.JeiElementSearchMixin",
-     "startup.OracleSemanticSearchMixin",
--    "render.BlockEntityRenderDispatcherMixin",
--    "render.MinecraftFpsLimitMixin",
--    "render.ParticleEngineMixin",
--    "render.EntityRenderDispatcherMixin",
--    "render.EntityRendererNameTagMixin",
--    "render.LightTextureOptMixin",
--    "render.ClientLevelSkyColorMixin",
--    "render.FogRendererOptMixin",
--    "texture.SpriteContentsMixin",
--    "model.BakedQuadAccessor",
--    "model.FaceBakeryMixin",
--    "model.SimpleBakedModelMixin",
-     "model.ModelPartVertexMixin",
-     "font.BitmapProviderMixin",
--    "bakery.ModelBakeryMixin",
-     "jei.JeiNormalizedTypedItemStackMixin",
-     "jei.JeiTypedItemStackMixin",
-     "jei.JeiFuelRecipeCacheMixin",
--    "jei.JeiItemStackUidCacheMixin",
--    "jei.JeiRegistrationWindowMixin",
--    "jei.JeiStartObserverWindowMixin",
--    "jei.JeiAddRecipesParallelMixin",
--    "jei.JeiRecipeMapUidOverrideMixin"
-+    "jei.JeiItemStackUidCacheMixin"
-   ],
--  "compatibilityLevel": "JAVA_21",
-+  "compatibilityLevel": "JAVA_25",
-   "injectors": {
-     "defaultRequire": 1
-   },
-   "minVersion": "0.8",
-   "mixins": [
--    "owo.DerivedComponentMapAccessor",
--    "owo.DerivedComponentMapMixin",
--    "owo.OwoItemStackUnwrapMixin",
-     "components.PatchedDataComponentMapOptMixin",
--    "irons.ISpellContainerMixin",
--    "irons.SpellContainerAccessor",
--    "irons.SpellContainerMixin",
--    "irons.SpellContainerMutableMixin",
--    "irons.SpellDataMixin",
--    "irons.SpellSlotMixin",
--    "enchant.ItemEnchantmentsAccessor",
--    "enchant.ItemEnchantmentsMixin",
--    "enchant.ItemEnchantmentsMutableMixin",
--    "shapes.ArrayVoxelShapeAccessor",
--    "shapes.ArrayVoxelShapeMixin",
--    "shapes.BitSetDiscreteVoxelShapeAccessor",
--    "shapes.ShapesMixin",
--    "shapes.VoxelShapeAccessor",
--    "startup.JeiStuffLootRecipesMixin",
--    "startup.SimpleReloadInstanceMixin",
-     "startup.KubeJsRecipeLogMixin",
-     "startup.KubeJsAssetValidationMixin",
--    "startup.SimpleJsonReloadMixin",
--    "patch.DataComponentPatchAccessor",
--    "patch.DataComponentPatchMixin",
--    "patch.DataComponentPatchBuilderMixin",
--    "patch.PatchedDataComponentMapPatchShareMixin",
-     "chunk.PalettedContainerMixin",
-     "chunk.ThreadingDetectorMixin",
--    "resloc.ResourceLocationMixin",
-     "climate.ClimateParameterMixin",
-     "climate.ClimateRTreeNodeMixin",
--    "tags.TagEntryAccessor",
--    "tags.TagEntryMixin",
--    "tick.MobAiThrottleMixin",
--    "tick.ItemEntityMergeMixin",
--    "tick.ExperienceOrbMergeMixin",
-     "tick.HopperOptMixin",
--    "tick.EntityPushThrottleMixin",
-     "tick.BiomeManagerCacheMixin",
--    "recipe.ContextAwareReloadListenerInvoker",
--    "recipe.RecipeManagerAccessor",
--    "recipe.RecipeManagerMixin",
--    "text.StyleAccessor",
--    "text.StyleMixin",
--    "text.PlainTextContentsInternMixin",
--    "nbt.CompoundTagInternMixin",
--    "nbt.StringTagInternMixin"
-+    "text.PlainTextContentsInternMixin"
-   ],
-   "package": "com.atmmemopt.mixin",
-   "plugin": "com.atmmemopt.mixin.AtmMemOptMixinPlugin",
+ import com.atmmemopt.opt.jei.JeiUidMemoizationHelper;
+-import com.atmmemopt.opt.startup.RecipeMemoizationHelper;
+ import mezz.jei.api.ingredients.subtypes.UidContext;
+-import net.neoforged.neoforge.common.conditions.WithConditions;
+ import org.junit.jupiter.api.BeforeAll;
+ import org.junit.jupiter.api.Test;
+ 
+ import java.lang.reflect.Field;
+-import java.util.ArrayList;
+-import java.util.List;
+-import java.util.Optional;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
+ import static org.junit.jupiter.api.Assertions.assertSame;
+-import static org.junit.jupiter.api.Assertions.assertTrue;
+ 
+ /**
+  * P3 (CACHE TRANSPARENCY). Guards the interning/memoization transparency invariant: a cache
+  * may change identity/performance, never an observable result. Cold, warm and post-clear
+  * lookups of the same logical input must agree.
+  *
+- * Note: the active JEI UID cache path needs a non-empty ItemStack. Its construction requires
+- * FeatureFlags/LoadingModList from a running NeoForge game (verified: Item.Properties throws
+- * ExceptionInInitializerError in a plain unit JVM), so only the null-stack/inactive bypass is
+- * reachable here. Likewise the Recipe carrier is a plain String via an erased generic cast;
+- * loading Recipe itself initializes BuiltInRegistries and needs a full game bootstrap.
++ * 26.1.2 port: the two recipe-memoization cases stay OUT with RecipeMemoizationHelper (M35
++ * DROP — the 26.1.2 recipe pipeline has no raw-JSON decode phase). Only the JEI UID bypass
++ * case, backed by the KEEP helper JeiUidMemoizationHelper, is compiled here. JEI's UidContext
++ * is available in the 26.1.2 pinned jar; no BLOCKED third-party import remains.
+  */
+ class PropertyMemoizationTransparencyTest {
+ 
+@@ -36,62 +29,6 @@ class PropertyMemoizationTransparencyTest {
+         flag.set(null, true);
+     }
+ 
+-    /** Erased carrier: only WithConditions.equals()/hashCode() are exercised by memoization. */
+-    @SuppressWarnings({"unchecked", "rawtypes"})
+-    private static Optional memoDecoded(String carrier) {
+-        return (Optional) Optional.of(new WithConditions<>(carrier));
+-    }
+-
+-    @SuppressWarnings({"unchecked", "rawtypes"})
+-    private static void storeDecoded(String key, Optional decoded) {
+-        RecipeMemoizationHelper.store(key, (Optional) decoded);
+-    }
+-
+-    @Test
+-    void p3RecipeMemoizationColdWarmAndClearProduceEqualResults() {
+-        for (int iteration = 0; iteration < 220; iteration++) {
+-            RecipeMemoizationHelper.clearCache();
+-            String key = "p3:memo:" + iteration;
+-            Optional<?> decoded = iteration % 2 == 0 ? Optional.empty() : memoDecoded("carrier-" + iteration);
+-
+-            assertTrue(RecipeMemoizationHelper.lookup(key).isEmpty(), "cold lookup must miss, case=" + iteration);
+-            storeDecoded(key, decoded);
+-            Optional<RecipeMemoizationHelper.Cached> warm = RecipeMemoizationHelper.lookup(key);
+-            Optional<RecipeMemoizationHelper.Cached> warmAgain = RecipeMemoizationHelper.lookup(key);
+-            assertTrue(warm.isPresent(), "warm lookup must hit, case=" + iteration);
+-            assertSame(warm.get(), warmAgain.get(), "warm hits must return one stable Cached instance");
+-            assertEquals(decoded, warm.get().decoded, "cached decoded value must be unchanged");
+-
+-            assertEquals(1, RecipeMemoizationHelper.clearCache(), "clear must drop exactly the stored entry");
+-            assertTrue(RecipeMemoizationHelper.lookup(key).isEmpty(), "post-clear lookup must miss");
+-            storeDecoded(key, decoded);
+-            assertEquals(decoded, RecipeMemoizationHelper.lookup(key).orElseThrow().decoded,
+-                    "re-stored value must equal the cold value");
+-        }
+-        RecipeMemoizationHelper.clearCache();
+-    }
+-
+-    @Test
+-    void p3RecipeFingerprintIsIndependentOfMemoCacheState() {
+-        for (int iteration = 0; iteration < 200; iteration++) {
+-            List<String> lines = new ArrayList<>();
+-            for (int i = 0; i < 1 + iteration % 9; i++) {
+-                lines.add("p3:memo:" + iteration + ":recipe_" + i + ":{json:" + i + "}");
+-            }
+-            RecipeMemoizationHelper.clearCache();
+-            RecipeMemoizationHelper.recordFingerprint(lines);
+-            String cold = RecipeMemoizationHelper.getFingerprint();
+-            storeDecoded("p3:memo:" + iteration, Optional.empty());
+-            RecipeMemoizationHelper.recordFingerprint(new ArrayList<>(lines));
+-            String warm = RecipeMemoizationHelper.getFingerprint();
+-            RecipeMemoizationHelper.clearCache();
+-            RecipeMemoizationHelper.recordFingerprint(new ArrayList<>(lines));
+-            String afterClear = RecipeMemoizationHelper.getFingerprint();
+-            assertEquals(cold, warm, "fingerprint must not depend on a warm memo cache");
+-            assertEquals(cold, afterClear, "fingerprint must not depend on cache clearing");
+-        }
+-    }
+-
+     @Test
+     void p3JeiUidBypassResultsAreIndependentOfRegistrationAndClear() {
+         for (int iteration = 0; iteration < 220; iteration++) {

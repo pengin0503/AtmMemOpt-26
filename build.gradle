@@ -119,6 +119,8 @@ sourceSets {
             exclude 'com/atmmemopt/opt/text/StyleOptHelper.java'
             exclude 'com/atmmemopt/mixin/bakery/**'
             exclude 'com/atmmemopt/opt/model/ModelBakeryAuditHelper.java'
+            // M37 (FIX): helper still uses ResourceLocation + the old reload pipeline;
+            // not version-agnostic, so it and its property test stay gated in step 1.
             exclude 'com/atmmemopt/mixin/startup/SimpleJsonReloadMixin.java'
             exclude 'com/atmmemopt/opt/startup/ParallelJsonReloadHelper.java'
             exclude 'com/atmmemopt/mixin/render/**'
@@ -135,11 +137,11 @@ sourceSets {
             exclude 'com/atmmemopt/mixin/tick/ItemEntityMergeMixin.java'
             exclude 'com/atmmemopt/mixin/tick/ExperienceOrbMergeMixin.java'
             exclude 'com/atmmemopt/opt/tick/EntityMergeOptHelper.java'
-            // KEEP-nominal but does not compile as-is: M10 helper (ResourceLocation
-            // import) and its mixins, M33/M34 JEI (JEI RecipeMap + ResourceLocation)
+            // M10 helper is nominally KEEP, but on 26.1.2 it imports removed types
+            // (ResourceLocation, Unbreakable) and removed CompoundTag.getAllKeys(),
+            // and depends on a gated accessor mixin. Left gated off in step 1.
             exclude 'com/atmmemopt/opt/patch/DataComponentPatchOptHelper.java'
             exclude 'com/atmmemopt/mixin/patch/**'
-            exclude 'com/atmmemopt/opt/jei/JeiParallelAddRecipesHelper.java'
             exclude 'com/atmmemopt/mixin/jei/JeiAddRecipesParallelMixin.java'
             exclude 'com/atmmemopt/mixin/jei/JeiRecipeMapUidOverrideMixin.java'
             exclude 'com/atmmemopt/mixin/jei/JeiRegistrationWindowMixin.java'
@@ -164,6 +166,8 @@ sourceSets {
             exclude 'com/atmmemopt/opt/startup/ReloadProfiler.java'
             exclude 'com/atmmemopt/mixin/startup/JeiStuffLootRecipesMixin.java'
             exclude 'com/atmmemopt/opt/startup/StartupSampler.java'
+            // M40 (KEEP): StringTag.getAsString() was removed in 26.1.2; helper is
+            // not version-agnostic and stays gated until its FIX step.
             exclude 'com/atmmemopt/mixin/nbt/**'
             exclude 'com/atmmemopt/opt/nbt/NbtInternOptHelper.java'
             exclude 'com/atmmemopt/mixin/tick/MobAiThrottleMixin.java'
@@ -177,9 +181,8 @@ sourceSets {
         runtimeClasspath += sourceSets.main.compileClasspath
         java {
             // Tests whose helpers/3P types are gated off (see PROGRESS.md)
-            exclude 'com/atmmemopt/opt/PropertyInputImmutabilityTest.java'
-            exclude 'com/atmmemopt/opt/PropertyInterningTransparencyTest.java'
-            exclude 'com/atmmemopt/opt/PropertyMemoizationTransparencyTest.java'
+            // The 3 MC/3P-importing Wave 10 property tests are compiled with their
+            // gated-helper cases removed (see PROGRESS.md, "Port-start step 1").
             exclude 'com/atmmemopt/opt/enchant/ItemEnchantmentsWeakKeyTest.java'
             exclude 'com/atmmemopt/opt/irons/SpellContainerOptHelperTest.java'
             exclude 'com/atmmemopt/opt/jei/JeiM33M34RegressionFixTest.java'
@@ -192,11 +195,11 @@ sourceSets {
             exclude 'com/atmmemopt/opt/AtmMemOptHelpersTest.java'
             exclude 'com/atmmemopt/opt/Wave5OptimizationsTest.java'
             exclude 'com/atmmemopt/opt/WeakCacheReferencesTest.java'
-            // The 3 "pure-Java" Wave 10 property tests import helpers that are
-            // gated off above; they are excluded until those helpers are ported.
-            exclude 'com/atmmemopt/opt/jei/PropertyJeiPrecomputeEquivalenceTest.java'
-            exclude 'com/atmmemopt/opt/startup/PropertyJsonReloadEquivalenceTest.java'
+            // M32/DROP helper RecipeParallelDecodeHelper and M37/FIX helper
+            // ParallelJsonReloadHelper stay gated; their Wave 10 property tests
+            // are excluded with them (see PROGRESS.md).
             exclude 'com/atmmemopt/opt/startup/PropertyRecipeParallelEquivalenceTest.java'
+            exclude 'com/atmmemopt/opt/startup/PropertyJsonReloadEquivalenceTest.java'
             exclude 'com/atmmemopt/mixin/AtmMemOptMixinPluginVerificationTest.java'
             exclude 'com/atmmemopt/opt/startup/JeiFilterOptHelperDeferredMergeTest.java'
             // 26.1.2 enforces Bootstrap.bootStrap() before DataComponentPatch.Builder

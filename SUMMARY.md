@@ -71,3 +71,24 @@ The inventory above was the source of truth; this section records the scaffold i
 - M1/M3/M43: keep dormant config/gates until upstream ships 26.1.2 builds, or remove the config entries now.
 
 Final chat message ends with `TASK_DONE`.
+
+---
+
+# Port-start step 1 — pure helpers + Wave 10 property tests
+
+Implemented on the scaffold seed (`b4bfce0`); no commit / push / PR, no FIX modules ported, no open human decision taken. Full rationale and per-helper compile evidence are in `PROGRESS.md`.
+
+## What changed
+- `build.gradle`: un-excluded `JeiParallelAddRecipesHelper` (M34, KEEP) and four Wave 10 property test classes; kept M32/M37 helpers and their two test classes gated, with reasons in comments. `.gitignore` ignores the local `.gradle-home/` cache copy.
+- `JeiParallelAddRecipesHelper` (KEEP): mechanical `ResourceLocation`→`Identifier`; JEI 26.1.2 beta's `IngredientSupplierHelper` now takes `IIngredientManagerInternal` + `ContextMap`, so the helper's JEI-facing methods were signature-updated. Its mixins remain gated for the later JEI integration step. `precomputeChunks`/`Precomputed`/`Batch` (the property-tested path) are unchanged.
+- The 3 MC/3P-importing property tests were ported conservatively: Iron's `SpellSlot` import and `ResourceLocation` case removed, and every case backed by a BLOCKED/DROP/FIX-gated helper dropped (documented per method in `PROGRESS.md`). 11 cases remain across those classes plus `PropertyJeiPrecomputeEquivalenceTest` (3).
+- Helpers that proved **not** version-agnostic were left gated and recorded: `ParallelJsonReloadHelper` (M37, old `ResourceLocation` reload pipeline), `RecipeParallelDecodeHelper`/`RecipeMemoizationHelper` (M32/M35 DROP), `DataComponentPatchOptHelper` (M10, removed MC APIs), `NbtInternOptHelper` (M40, `StringTag.getAsString()` gone), and the previously gated KEEP-nominal helpers with removed APIs.
+- Scaffold baseline of 43 tests was re-verified before edits.
+
+## Verification
+- `./gradlew --no-daemon cleanTest test` (JDK 25): **BUILD SUCCESSFUL**, **15 suites / 54 tests / 0 failures / 0 errors / 0 skipped** — 43 baseline + 11 property cases. Four of the six Wave 10 classes are in the build; `PropertyJsonReloadEquivalenceTest` (M37) and `PropertyRecipeParallelEquivalenceTest` (M32) stay out with their helpers.
+- `./gradlew --no-daemon build`: **BUILD SUCCESSFUL**.
+- `runServer` smoke: **PASSED** — AtmMemOpt 0.1.0 loaded, 1515 recipes, `Done (16.245s)`, 0 mixin-apply failures, clean console `stop` and normal shutdown (`BUILD SUCCESSFUL`).
+- Environment: `/home/hatch/.gradle` is read-only in this sandbox; a git-ignored workspace-local COW copy `.gradle-home/` was used as `GRADLE_USER_HOME`, with `JAVA_HOME=/home/hatch/tools/jdk25` and `JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true`.
+
+Final chat message ends with `TASK_DONE`.

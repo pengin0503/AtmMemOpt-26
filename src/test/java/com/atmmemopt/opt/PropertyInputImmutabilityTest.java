@@ -1,23 +1,10 @@
 package com.atmmemopt.opt;
 
 import com.atmmemopt.opt.climate.ClimateParameterOptHelper;
-import com.atmmemopt.opt.jei.JeiFuelRecipeCacheHelper;
 import com.atmmemopt.opt.jei.JeiParallelCategoryPolicy;
-import com.atmmemopt.opt.model.BakedQuadOptHelper;
-import com.atmmemopt.opt.shapes.VoxelShapeOptHelper;
-import com.atmmemopt.opt.startup.JeiFilterOptHelper;
-import com.atmmemopt.opt.startup.ParallelJsonReloadHelper;
-import com.atmmemopt.opt.startup.ReloadProfiler;
-import com.atmmemopt.opt.startup.StartupSampleAggregator;
-import com.atmmemopt.opt.startup.RecipeMemoizationHelper;
 import com.atmmemopt.opt.startup.RecipeMemoizationPolicy;
-import com.atmmemopt.opt.startup.RecipeParallelDecodeHelper;
 import com.atmmemopt.opt.startup.RecipeParallelDecodePolicy;
-import com.atmmemopt.opt.irons.SpellContainerOptHelper;
-import io.redspace.ironsspellbooks.api.spells.SpellSlot;
-import net.minecraft.server.packs.resources.PreparableReloadListener;
-import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
-import it.unimi.dsi.fastutil.doubles.DoubleList;
+import com.atmmemopt.opt.startup.StartupSampleAggregator;
 import net.minecraft.world.level.biome.Climate;
 import org.junit.jupiter.api.Test;
 
@@ -28,18 +15,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
-import java.util.concurrent.Callable;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * P2 (INPUT IMMUTABILITY). Guards audit findings M-01/M-02 (Wave 6/7a): Climate.Parameter
  * interning overwrote the caller's array, and other helpers mutated caller-owned arrays or
  * collections. Every reachable helper that accepts an array/collection is called on a deep
  * snapshot of its input, and the snapshot must still be identical afterwards.
+ *
+ * 26.1.2 port: the cases backed by helpers that are gated off in this step are recorded in
+ * PROGRESS.md ("Port-start step 1") and are not compiled here: BakedQuadOptHelper (M15 DROP),
+ * VoxelShapeOptHelper (M7 FIX), JeiFilterOptHelper (M8a, missing JEI sorting API),
+ * RecipeParallelDecodeHelper/RecipeMemoizationHelper (M32/M35 DROP), ReloadProfiler (M8c),
+ * ParallelJsonReloadHelper (M37), SpellContainerOptHelper (M3 BLOCKED - its
+ * io.redspace.ironsspellbooks SpellSlot import was removed with that case). The
+ * string-sequence case retains only its version-agnostic policy calls.
  */
 class PropertyInputImmutabilityTest {
 
@@ -60,25 +52,10 @@ class PropertyInputImmutabilityTest {
         return input.clone();
     }
 
-    private static double[] snapshot(DoubleList input) {
-        double[] copy = new double[input.size()];
-        for (int i = 0; i < copy.length; i++) {
-            copy[i] = input.getDouble(i);
-        }
-        return copy;
-    }
-
     private static Map<Thread, StackTraceElement[]> snapshotStacks(Map<Thread, StackTraceElement[]> input) {
         Map<Thread, StackTraceElement[]> copy = new LinkedHashMap<>();
         input.forEach((thread, frames) -> copy.put(thread, frames == null ? null : frames.clone()));
         return copy;
-    }
-
-    private static void assertDoubleListUnchanged(double[] snapshot, DoubleList input, String context) {
-        assertEquals(snapshot.length, input.size(), context + ": size");
-        for (int i = 0; i < snapshot.length; i++) {
-            assertEquals(snapshot[i], input.getDouble(i), context + ": element " + i);
-        }
     }
 
     @Test
@@ -94,36 +71,6 @@ class PropertyInputImmutabilityTest {
             Climate.Parameter[] before = snapshot(input);
             ClimateParameterOptHelper.internArray(input);
             assertArrayEquals(before, input, "case=" + iteration + ": caller array must be untouched");
-        }
-    }
-
-    @Test
-    void p2BakedQuadInternVerticesDoesNotMutateCallerArray() {
-        Random random = new Random(0x5EED_0000_0000_0002L);
-        for (int iteration = 0; iteration < 220; iteration++) {
-            int[] input = new int[iteration % 11 == 0 ? 0 : 1 + random.nextInt(40)];
-            for (int i = 0; i < input.length; i++) {
-                input[i] = random.nextInt();
-            }
-            int[] before = snapshot(input);
-            BakedQuadOptHelper.internVertices(input);
-            assertArrayEquals(before, input, "case=" + iteration + ": caller vertex array must be untouched");
-        }
-    }
-
-    @Test
-    void p2VoxelShapeInternDoubleListDoesNotMutateCallerList() {
-        Random random = new Random(0x5EED_0000_0000_0003L);
-        for (int iteration = 0; iteration < 220; iteration++) {
-            int size = iteration % 13 == 0 ? 0 : 1 + random.nextInt(8);
-            double[] values = new double[size];
-            for (int i = 0; i < size; i++) {
-                values[i] = random.nextInt(5) * 0.25d;
-            }
-            DoubleArrayList input = DoubleArrayList.wrap(values.clone());
-            double[] before = snapshot(input);
-            VoxelShapeOptHelper.internDoubleList(input);
-            assertDoubleListUnchanged(before, input, "case=" + iteration);
         }
     }
 
@@ -173,59 +120,8 @@ class PropertyInputImmutabilityTest {
             RecipeParallelDecodePolicy.fingerprint(values);
             RecipeParallelDecodePolicy.fingerprintHex(values);
             RecipeMemoizationPolicy.sha256Hex(values);
-            RecipeMemoizationHelper.recordFingerprint(values);
-            RecipeParallelDecodeHelper.recordApply(values, iteration % 2 == 0, 1);
             assertEquals(before, values, "case=" + iteration + ": list must be untouched");
         }
-    }
-
-    @Test
-    void p2JeiFilterMergeDoesNotMutateCallerCollections() {
-        Random random = new Random(0x5EED_0000_0000_0006L);
-        for (int iteration = 0; iteration < 200; iteration++) {
-            List<Object> snapshotList = new ArrayList<>();
-            List<Object> pending = new ArrayList<>();
-            for (int i = 0; i < random.nextInt(24); i++) {
-                snapshotList.add(new String("element_" + random.nextInt(12)));
-            }
-            for (int i = 0; i < random.nextInt(16); i++) {
-                pending.add(new String("pending_" + random.nextInt(12)));
-            }
-            List<Object> snapshotBefore = snapshot(snapshotList);
-            List<Object> pendingBefore = snapshot(pending);
-            List<Object> merged = JeiFilterOptHelper.mergeDeferredSnapshot(snapshotList, pending);
-            assertEquals(snapshotBefore, snapshotList, "snapshot list must be untouched");
-            assertEquals(pendingBefore, pending, "pending collection must be untouched");
-            assertEquals(snapshotList.size() + pending.size(), merged.size());
-        }
-    }
-
-    @Test
-    void p2ParallelHelpersDoNotMutateCallerLists() {
-        Random random = new Random(0x5EED_0000_0000_0007L);
-        for (int iteration = 0; iteration < 180; iteration++) {
-            int size = 1 + random.nextInt(300);
-            List<RecipeParallelDecodeHelper.Input<Integer>> inputs = new ArrayList<>(size);
-            List<Callable<String>> tasks = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) {
-                final int index = i;
-                inputs.add(new RecipeParallelDecodeHelper.Input<>("ns:r" + index, null, () -> index));
-                tasks.add(() -> "v" + index);
-            }
-            List<RecipeParallelDecodeHelper.Input<Integer>> inputsBefore = snapshot(inputs);
-            List<Callable<String>> tasksBefore = snapshot(tasks);
-
-            RecipeParallelDecodeHelper.decodeAll(inputs, iteration % 2 == 0);
-            ParallelJsonReloadHelper.parseAllParallel(tasks);
-            JeiFuelRecipeCacheHelper.put(new Object(), tasks);
-
-            assertEquals(inputsBefore.size(), inputs.size(), "decode inputs must be untouched");
-            for (int i = 0; i < size; i++) {
-                assertTrue(inputsBefore.get(i) == inputs.get(i), "input " + i + " preserved");
-                assertTrue(tasksBefore.get(i) == tasks.get(i), "task " + i + " preserved");
-            }
-        }
-        JeiFuelRecipeCacheHelper.clearCache();
     }
 
     @Test
@@ -249,35 +145,6 @@ class PropertyInputImmutabilityTest {
                 assertArrayEquals(entry.getValue(), stacks.get(entry.getKey()),
                         "caller stack trace arrays must be untouched");
             }
-        }
-    }
-
-    @Test
-    void p2EmptySlotArrayAndReloadListenerListAreCallerSafe() {
-        Random random = new Random(0x5EED_0000_0000_0009L);
-        for (int iteration = 0; iteration < 200; iteration++) {
-            // M-02: the returned array must be caller-owned; mutating it must not
-            // poison the cached empty-slot sentinel.
-            int length = random.nextInt(8);
-            SpellSlot[] fromHelper = SpellContainerOptHelper.getEmptySlotArray(length);
-            assertEquals(length, fromHelper.length);
-            for (int i = 0; i < length; i++) {
-                assertNull(fromHelper[i]);
-            }
-            if (length > 0) {
-                fromHelper[0] = new SpellSlot(null, 1);
-                SpellSlot[] secondCall = SpellContainerOptHelper.getEmptySlotArray(length);
-                assertNull(secondCall[0],
-                        "Mutating the returned array must not poison the cached empty slot array");
-            }
-
-            List<PreparableReloadListener> listeners = new ArrayList<>();
-            for (int i = 0; i < random.nextInt(6); i++) {
-                listeners.add(null); // createSession only wraps delegates; no reload is executed
-            }
-            List<PreparableReloadListener> listenersBefore = snapshot(listeners);
-            ReloadProfiler.createSession(listeners);
-            assertEquals(listenersBefore, listeners);
         }
     }
 }
