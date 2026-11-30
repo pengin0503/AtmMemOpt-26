@@ -1,0 +1,33 @@
+{
+  "client": [
+    "iris.PipelineManagerMixin",
+    "diag.NativeImageDiagMixin",
+    "startup.OracleSemanticSearchMixin",
+    "model.ModelPartVertexMixin",
+    "font.BitmapProviderMixin",
+    "jei.JeiNormalizedTypedItemStackMixin",
+    "jei.JeiTypedItemStackMixin",
+    "jei.JeiFuelRecipeCacheMixin",
+    "jei.JeiItemStackUidCacheMixin"
+  ],
+  "compatibilityLevel": "JAVA_25",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "minVersion": "0.8",
+  "mixins": [
+    "components.PatchedDataComponentMapOptMixin",
+    "startup.KubeJsRecipeLogMixin",
+    "startup.KubeJsAssetValidationMixin",
+    "chunk.PalettedContainerMixin",
+    "chunk.ThreadingDetectorMixin",
+    "climate.ClimateParameterMixin",
+    "climate.ClimateRTreeNodeMixin",
+    "tick.HopperOptMixin",
+    "tick.BiomeManagerCacheMixin",
+    "text.PlainTextContentsInternMixin"
+  ],
+  "package": "com.atmmemopt.mixin",
+  "plugin": "com.atmmemopt.mixin.AtmMemOptMixinPlugin",
+  "required": true
+}
